@@ -3,7 +3,7 @@ parameters:
 
 	database:
 		driver: %env.DATABASE_DRIVER%
-		path: %rootDir%/var/kamto.db
+		path: %env.DATABASE_PATH%
 		url: %env.DATABASE_URL%
 		token: %env.DATABASE_TOKEN%
 
@@ -44,6 +44,8 @@ tracy:
 		- vapidPublicKey
 		- VAPID_PUBLIC_KEY
 		- DATABASE_TOKEN
+		- token
+		- authToken
 
 di:
 	debugger: false
@@ -65,6 +67,7 @@ services:
 	- App\Support\SystemClock
 	- App\Payment\PaymentService
 	- App\Notification\NotificationPlanner
+	- App\Notification\NotificationDispatcher
 	webPushSender: App\Notification\WebPushSender(
 		vapidPublicKey: %vapid.publicKey%
 		vapidPrivateKey: %vapid.privateKey%

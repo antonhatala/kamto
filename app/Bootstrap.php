@@ -22,6 +22,7 @@ final class Bootstrap
 
 		$env = getenv();
 		$env['DATABASE_DRIVER'] = ($env['DATABASE_DRIVER'] ?? '') !== '' ? $env['DATABASE_DRIVER'] : 'pdo-sqlite';
+		$env['DATABASE_PATH'] = self::resolveDatabasePath();
 		$env += [
 			'APP_PASSWORD_HASH' => '',
 			'DATABASE_URL' => '',
@@ -48,5 +49,12 @@ final class Bootstrap
 		}
 
 		return $configurator;
+	}
+
+	public static function resolveDatabasePath(): string
+	{
+		$path = getenv('DATABASE_PATH');
+
+		return $path !== false && $path !== '' ? $path : dirname(__DIR__) . '/var/kamto.db';
 	}
 }

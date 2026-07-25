@@ -31,7 +31,7 @@ $log1 = new NotificationLogRepository($db, $clock1);
 
 Assert::false($log1->wasSent($serviceId, 2026, 7));
 
-$log1->markSent($serviceId, 2026, 7);
+Assert::true($log1->markSent($serviceId, 2026, 7));
 Assert::true($log1->wasSent($serviceId, 2026, 7));
 Assert::false($log1->wasSent($serviceId, 2026, 8));
 Assert::false($log1->wasSent($otherServiceId, 2026, 7));
@@ -44,7 +44,7 @@ Assert::same($clock1->now()->format(DATE_ATOM), $row['sent_at']);
 
 $clock2 = new FakeClock(new DateTimeImmutable('2026-07-24T12:00:00+02:00'));
 $log2 = new NotificationLogRepository($db, $clock2);
-$log2->markSent($serviceId, 2026, 7);
+Assert::false($log2->markSent($serviceId, 2026, 7));
 
 $rowAfterSecondMark = $db->fetch(
 	'SELECT * FROM notification_log WHERE service_id = ? AND period_year = ? AND period_month = ?',
@@ -53,7 +53,7 @@ $rowAfterSecondMark = $db->fetch(
 Assert::same($row['sent_at'], $rowAfterSecondMark['sent_at']);
 Assert::count(1, $db->fetchAll('SELECT * FROM notification_log WHERE service_id = ?', [$serviceId]));
 
-$log1->markSent($otherServiceId, 2026, 7);
+Assert::true($log1->markSent($otherServiceId, 2026, 7));
 Assert::count(2, $db->fetchAll('SELECT * FROM notification_log', []));
 
 $services->delete($serviceId);

@@ -27,13 +27,13 @@ function serviceIds(array $reminders): array
 }
 
 $firesAt = static function (DateTimeImmutable $today, int $serviceId) use ($planner): bool {
-	return in_array($serviceId, serviceIds($planner->plan($today)), true);
+	return in_array($serviceId, serviceIds($planner->plan($today)->reminders), true);
 };
 $fires = static function (string $date, int $serviceId) use ($firesAt): bool {
 	return $firesAt(new DateTimeImmutable($date), $serviceId);
 };
 $reminderFor = static function (string $date, int $serviceId) use ($planner): Reminder {
-	foreach ($planner->plan(new DateTimeImmutable($date)) as $reminder) {
+	foreach ($planner->plan(new DateTimeImmutable($date))->reminders as $reminder) {
 		if ($reminder->serviceId === $serviceId) {
 			return $reminder;
 		}
@@ -56,7 +56,7 @@ $sweep = static function (int $serviceId, string $from, string $to) use ($firesA
 	return $hits;
 };
 
-Assert::same([], serviceIds($planner->plan(new DateTimeImmutable('2026-07-15'))));
+Assert::same([], serviceIds($planner->plan(new DateTimeImmutable('2026-07-15'))->reminders));
 
 $internetId = $services->insert([
 	'name' => 'Internet',
@@ -69,7 +69,7 @@ Assert::false($fires('2026-07-14', $internetId));
 Assert::false($fires('2026-07-16', $internetId));
 Assert::true($fires('2026-07-15', $internetId));
 
-Assert::count(1, $planner->plan(new DateTimeImmutable('2026-07-15')));
+Assert::count(1, $planner->plan(new DateTimeImmutable('2026-07-15'))->reminders);
 $onDue = $reminderFor('2026-07-15', $internetId);
 Assert::same('Internet', $onDue->serviceName);
 Assert::same(2026, $onDue->periodYear);
@@ -321,11 +321,11 @@ $multiYearlyId = $services->insert([
 	'due_day' => 22,
 	'due_month' => 5,
 ]);
-$multiDay = serviceIds($planner->plan(new DateTimeImmutable('2026-05-22')));
+$multiDay = serviceIds($planner->plan(new DateTimeImmutable('2026-05-22'))->reminders);
 Assert::same([$multiFirstId, $multiSecondId, $multiYearlyId], $multiDay);
 Assert::count(3, array_unique($multiDay));
 
-Assert::same([], serviceIds($planner->plan(new DateTimeImmutable('2026-11-11'))));
+Assert::same([], serviceIds($planner->plan(new DateTimeImmutable('2026-11-11'))->reminders));
 
 $yearlySnapshotId = $services->insert([
 	'name' => 'Roční se snapshotem',
@@ -412,3 +412,62 @@ Assert::same(
 	],
 	$slidingSweepHits,
 );
+
+$invalidDueDateId = $services->insert([
+	'name' => 'Rozbitá klouzavá',
+	'amount' => 2000,
+	'period' => 'monthly',
+	'due_day' => 1,
+	'is_sliding' => 1,
+]);
+$payments->insert([
+	'service_id' => $invalidDueDateId,
+	'period_year' => 2026,
+	'period_month' => 7,
+	'due_date' => 'neplatné-datum',
+	'amount' => 2000,
+]);
+$invalidFixedDueDateId = $services->insert([
+	'name' => 'Rozbitá pevný den',
+	'amount' => 3000,
+	'period' => 'monthly',
+	'due_day' => 15,
+]);
+$payments->insert([
+	'service_id' => $invalidFixedDueDateId,
+	'period_year' => 2026,
+	'period_month' => 7,
+	'due_date' => 'tomorrow',
+	'amount' => 3000,
+]);
+$healthyNeighbourId = $services->insert([
+	'name' => 'Zdravý soused',
+	'amount' => 1000,
+	'period' => 'monthly',
+	'due_day' => 15,
+]);
+
+Assert::false($fires('2026-07-15', $invalidDueDateId), 'neparsovatelné due_date se nikdy nenaplánuje jako upomínka (klouzavá)');
+Assert::false($fires('2026-07-15', $invalidFixedDueDateId), 'neparsovatelné due_date se nikdy nenaplánuje jako upomínka (pevný den, vč. relativního "tomorrow")');
+Assert::true($fires('2026-07-15', $healthyNeighbourId), 'zdravý soused vedle rozbitých položek dostane upomínku');
+
+$brokenPlan = $planner->plan(new DateTimeImmutable('2026-07-15'));
+Assert::count(
+	2,
+	$brokenPlan->invalidDueDateServiceIds,
+	'poškozený payment je vázaný na období 2026-07, napočte se pro kterýkoli den v tomto měsíci — pro obě periody (klouzavou i pevný den)',
+);
+Assert::true(in_array($invalidDueDateId, $brokenPlan->invalidDueDateServiceIds, true));
+Assert::true(in_array($invalidFixedDueDateId, $brokenPlan->invalidDueDateServiceIds, true), 'detekce už není slepá pro službu s pevným dnem splatnosti');
+Assert::same([], $planner->plan(new DateTimeImmutable('2026-08-16'))->invalidDueDateServiceIds, 'jiné období už poškozené payment řádky vůbec nenajde');
+
+$crlfId = $services->insert([
+	'name' => "Falešný\r\nřádek",
+	'amount' => 500,
+	'period' => 'monthly',
+	'due_day' => 15,
+]);
+$crlfReminder = $reminderFor('2026-07-15', $crlfId);
+Assert::false(str_contains($crlfReminder->serviceName, "\r"));
+Assert::false(str_contains($crlfReminder->serviceName, "\n"));
+Assert::same('Falešný  řádek', $crlfReminder->serviceName);

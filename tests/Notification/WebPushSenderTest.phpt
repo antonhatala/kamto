@@ -39,6 +39,14 @@ $dueReminder = new Reminder(1, 'Internet', 2026, 7, ReminderKind::Due, 60000, '2
 $vapid = VAPID::createVapidKeys();
 $clock = new FakeClock(new DateTimeImmutable('2026-07-15T08:00:00', new DateTimeZone('Europe/Prague')));
 
+function repoWithOneSubscription(): PushSubscriptionRepository
+{
+	$repo = new PushSubscriptionRepository(TestDatabase::create());
+	$repo->save(['endpoint' => 'https://push.example.com/existing', 'p256dh' => validP256dh(), 'auth' => randomAuthSecret()]);
+
+	return $repo;
+}
+
 $missingKeysCases = [
 	['', '', ''],
 	[' ', $vapid['privateKey'], 'mailto:kamto@example.com'],
@@ -47,7 +55,7 @@ $missingKeysCases = [
 ];
 foreach ($missingKeysCases as [$public, $private, $subject]) {
 	$sender = new WebPushSender(
-		new PushSubscriptionRepository(TestDatabase::create()),
+		repoWithOneSubscription(),
 		new FakeLogger(),
 		$clock,
 		$public,
@@ -62,7 +70,7 @@ foreach ($missingKeysCases as [$public, $private, $subject]) {
 }
 
 $invalidSubjectSender = new WebPushSender(
-	new PushSubscriptionRepository(TestDatabase::create()),
+	repoWithOneSubscription(),
 	new FakeLogger(),
 	$clock,
 	$vapid['publicKey'],
@@ -76,7 +84,7 @@ Assert::exception(
 );
 
 $invalidKeySender = new WebPushSender(
-	new PushSubscriptionRepository(TestDatabase::create()),
+	repoWithOneSubscription(),
 	new FakeLogger(),
 	$clock,
 	'not-a-valid-key-material',
@@ -106,6 +114,23 @@ Assert::equal(SendResult::nothingToSend(), $emptyResult);
 Assert::same(0, $emptyResult->delivered);
 Assert::same(0, $emptyResult->failed);
 Assert::same([], $emptyResult->expiredEndpoints);
+
+$emptyBrokenVapidRepo = new PushSubscriptionRepository(TestDatabase::create());
+$emptyBrokenVapidSender = new WebPushSender(
+	$emptyBrokenVapidRepo,
+	new FakeLogger(),
+	$clock,
+	'',
+	'',
+	'',
+	new FakeHttpClient([]),
+);
+$emptyBrokenVapidResult = $emptyBrokenVapidSender->sendReminder($dueReminder);
+Assert::equal(
+	SendResult::nothingToSend(),
+	$emptyBrokenVapidResult,
+	'bez odběrů je "není komu poslat" platný stav bez ohledu na VAPID konfiguraci — nekontroluje se dřív, než se ví, jestli je vůbec co posílat',
+);
 
 $oversizedRepo = new PushSubscriptionRepository(TestDatabase::create());
 $oversizedRepo->save(['endpoint' => 'https://push.example.com/oversized', 'p256dh' => validP256dh(), 'auth' => randomAuthSecret()]);

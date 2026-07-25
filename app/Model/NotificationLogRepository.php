@@ -23,13 +23,15 @@ final class NotificationLogRepository
 		) !== null;
 	}
 
-	public function markSent(int $serviceId, int $year, int $month): void
+	public function markSent(int $serviceId, int $year, int $month): bool
 	{
-		$this->db->execute(
+		$affected = $this->db->execute(
 			'INSERT INTO notification_log (service_id, period_year, period_month, sent_at)
 				VALUES (?, ?, ?, ?)
 				ON CONFLICT (service_id, period_year, period_month) DO NOTHING',
 			[$serviceId, $year, $month, $this->clock->now()->format(DATE_ATOM)],
 		);
+
+		return $affected > 0;
 	}
 }

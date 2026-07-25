@@ -20,7 +20,11 @@ jsem co platil, kde jsou pauzy → heatmapa s mezerami).
 - **PWA:** `manifest.json` + service worker.
 - **Config:** NEON — `config/config.neon` (base) + verzovaný `config/config.dev.neon` (dev override,
   načten jen v debug módu) + gitignored `config/config.local.neon` (jen tajnosti). Env přes `%env.*%`:
-  `APP_PASSWORD_HASH`, `DATABASE_DRIVER`/`DATABASE_URL`/`DATABASE_TOKEN` (Bootstrap doplní defaulty).
+  `APP_PASSWORD_HASH`, `DATABASE_DRIVER`/`DATABASE_URL`/`DATABASE_TOKEN`/`DATABASE_PATH`,
+  `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT` (Bootstrap doplní defaulty).
+  `DATABASE_PATH` (cesta k SQLite souboru, default `var/kamto.db`) se **na Bunny nemá nastavovat**
+  — omylem nastavená by tiše otevřela prázdnou/jinou databázi a appka by nastartovala jako čerstvá
+  bez chyby; existuje jen pro testovací izolaci (`NotifyCliTest.phpt`).
 - **Hosting:** Bunny.net **Magic Containers** + **perzistentní volume** (mount → `var/`) se **SQLite**
   (varianta A, rozhodnuto Fáze 6). Single-user, 1 replika, žádné škálování → `PdoSqliteDb` beze změny,
   data přežijí restart/redeploy na volume. Bunny Database (libSQL/HTTP) je alternativa bez lock-inu

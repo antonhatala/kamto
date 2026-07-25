@@ -22,7 +22,7 @@ use Symfony\Component\HttpClient\Psr18Client;
 use Throwable;
 use Tracy\ILogger;
 
-final class WebPushSender
+final class WebPushSender implements NotificationSender
 {
 	private const int OneDaySeconds = 86400;
 	private const int LogExcerptLength = 200;
@@ -51,8 +51,12 @@ final class WebPushSender
 
 	public function sendReminder(Reminder $reminder): SendResult
 	{
-		$webPush = $this->createWebPush();
 		$rows = $this->subscriptions->findAll();
+		if ($rows === []) {
+			return SendResult::nothingToSend();
+		}
+
+		$webPush = $this->createWebPush();
 
 		try {
 			$payload = NotificationMessage::fromReminder($reminder)->toPayload();
@@ -84,10 +88,6 @@ final class WebPushSender
 			);
 
 			return SendResult::attemptFailed(count($rows));
-		}
-
-		if ($rows === []) {
-			return SendResult::nothingToSend();
 		}
 
 		$delivered = 0;

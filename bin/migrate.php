@@ -6,14 +6,18 @@ use App\Bootstrap;
 use App\Database\Db;
 use App\Database\MigrationRunner;
 
+if (PHP_SAPI !== 'cli') {
+	http_response_code(403);
+	exit(1);
+}
+
 require __DIR__ . '/../vendor/autoload.php';
 
-$container = Bootstrap::boot()->createContainer();
-$db = $container->getByType(Db::class);
-
-$runner = new MigrationRunner($db, __DIR__ . '/../migrations');
-
 try {
+	$container = Bootstrap::boot()->createContainer();
+	$db = $container->getByType(Db::class);
+
+	$runner = new MigrationRunner($db, __DIR__ . '/../migrations');
 	$applied = $runner->run();
 } catch (Throwable $e) {
 	fwrite(STDERR, 'Migrace selhala: ' . $e->getMessage() . PHP_EOL);

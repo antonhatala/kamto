@@ -4,6 +4,15 @@ Kód je záměrně **bez komentářů** (viz Konvence v `CLAUDE.md`). Invarianty
 je při úpravách potřeba myslet, žijí tady — ne ve zdrojácích. Při změně chování udržuj
 tenhle soubor v syncu.
 
+## Nette DI — cache při lokálním vývoji
+
+- Rychlé opakované úpravy `config/config.neon` v jednom vývojovém sezení mohou nechat
+  v `temp/cache/nette.configurator/` starou zkompilovanou variantu kontejneru (víc `Container_
+  *.php` souborů, jinak dodá stále to samé). Projeví se jako služba chovající se podle
+  **staré** verze configu bez chybové hlášky. Řešení: `rm -rf temp/cache/nette.configurator`.
+  V produkci nehrozí — image má `temp/cache` prázdný a kompiluje se čerstvě při každém
+  redeploy.
+
 ## Migrace
 
 - Migrace **nesmí obsahovat `BEGIN`/`COMMIT`** — transakci (včetně rollbacku částečně
@@ -30,12 +39,15 @@ tenhle soubor v syncu.
   **jen** `p256dh`/`auth` — `created_at` se úmyslně nepřepisuje. Prohlížeč čas od času otočí
   klíče na stejném endpointu; pořád jde o tentýž odběr, ne o nový.
 - `NotificationLogRepository::markSent()` = `ON CONFLICT DO NOTHING`: `sent_at` je čas
-  **prvního** odeslání, opakované volání pro stejné `service_id`/období ho nepřepíše
-  (chráněno testem).
+  **prvního úspěšného** odeslání, opakované volání pro stejné `service_id`/období ho nepřepíše
+  (chráněno testem). Vrací `bool` (řádek reálně vložen vs. konflikt). `NotificationDispatcher`
+  ho volá **až po** `sendReminder()` a jen když bylo aspoň jedno doručení — detail a zdůvodnění
+  pořadí `wasSent()`/odeslání/`markSent()` viz sekce „Dispatch" níže.
 - `notification_log` visí na `service` přes `ON DELETE CASCADE` — smazání služby smaže
   i její historii odeslaných notifikací, takže `wasSent()` pak vrátí `false`. Záměr (žádná
-  osiřelá data), ale past pro budoucí sender (Inc 4): po smazání a znovuvytvoření služby může
-  notifikace za stejné období dorazit znovu.
+  osiřelá data), past pro `NotificationDispatcher`: po smazání a znovuvytvoření služby (nové
+  `id`) může notifikace za stejné kalendářní období dorazit znovu — accepted, stejná služba
+  s novým `id` je z pohledu DB jiná entita.
 - `PaymentService::upsert()`: roční služba dostane `period_month = due_month` bez ohledu na
   předaný měsíc (obranná invariance); klouzavá služba (`is_sliding`) má `due_day` jen jako
   placeholder 1 a `due_date` se dopočítává na poslední den měsíce.
@@ -85,10 +97,124 @@ tenhle soubor v syncu.
   `EOM−3`, notifikace za to období se už nepošle (žádný catch-up přes `notification_log`).
   Vědomé rozhodnutí pro tento increment; catch-up je v backlogu schváleného plánu.
 
+## Dispatch (`NotificationDispatcher`, `bin/notify.php`) — Inc 4
+
+**Pořadí: `wasSent()` (čtecí branka) → `sendReminder()` → `markSent()` jen když `delivered
+> 0`.** Claim vzniká **až po** úspěšném doručení, ne jako brána před pokusem — at-least-once,
+ne exactly-once za cenu tiché ztráty. Důvod: cena duplicity (jeden push navíc) je kosmetická,
+cena tiché ztráty (upomínka na nájem nikdy nedorazí, catch-up napříč dny neexistuje) je
+přesně ta hodnota, kvůli které notifikace existují. Díky tomu `notification_log` zase
+znamená to, co říká `CONTEXT.md` („evidence, že notifikace **už byla odeslána**"), a oprava
+configu/sítě po selhání se reálně projeví — další běh to zkusí znovu, protože `wasSent()` je
+pořád `false`. Ověřeno `NotificationDispatcherVapidRetryTest.phpt` i naostro (`bin/notify.php`
+naživo v kontejneru: běh bez VAPID nechá `notification_log` prázdný, běh po doplnění klíčů
+skutečně odešle, další běh po úspěchu už sendera nevolá).
+- **`SendResult` řídí, do kterého košíku upomínka spadne** (a jestli se claimne): `delivered
+  > 0` → `sent` + `markSent()` (i při částečném selhání jiných odběrů); `delivered === 0 &&
+  failed === 0` (`nothingToSend()`) → `noSubscribers`, neclaimuje se, žádný log (nebyl komu
+  poslat, není to chyba); `delivered === 0 && failed > 0` (`attemptFailed()` nebo všechny
+  odběry odmítnuty) → `notDelivered`, neclaimuje se (příští běh to zkusí znovu); `wasSent()
+  === true` na začátku → `alreadySent`, `sendReminder()` se vůbec nevolá. `SendResult::failed`
+  se navíc vždy sčítá do `DispatchSummary::undeliveredSubscriptions` nezávisle na košíku —
+  i `sent` upomínka může mít vedle úspěchu odběry, které selhaly (dřívější nález „7 odběrů →
+  sent=1 → tichý report jako 100% úspěch").
+- **Žádná pre-kontrola prázdné `push_subscription` tabulky v dispatcheru** —
+  `nothingToSend()` z reálného `sendReminder()` volání pokrývá stav přirozeně, včetně
+  vyprázdnění odběrů **uprostřed dávky** (první upomínka spotřebuje jediný odběr, dostane
+  410, úklid ho smaže; druhá dostane `nothingToSend()` od stejného volání) — ani jedna se
+  neclaimuje, obě čekají na příští běh. Kryto `NotificationDispatcherVapidRetryTest.phpt`
+  (scénář C).
+- **`WebPushSender::sendReminder()` kontroluje odběry (`findAll()`/`nothingToSend()`) DŘÍV,
+  než volá `createWebPush()`.** Obrácené pořadí byla regrese: dokud nejsou hotové
+  subscribe/unsubscribe endpointy (Inc 6), je `push_subscription` z principu prázdná, takže
+  chybějící/neplatné VAPID klíče by shodily výjimku ještě před `nothingToSend()` — `exit 1`
+  **každý den, kdy je něco splatné**, po celou dobu do Inc 6 (alarm fatigue, kterou NOTES
+  jinde vědomě odmítají u `undeliveredSubscriptions`, viz níže). „Není komu poslat" je platný
+  stav nezávislý na VAPID konfiguraci; s existujícím odběrem a chybějícími klíči se pořád
+  hlasitě selže — `WebPushSenderTest.phpt` kryje oba případy (prázdná tabulka i tabulka
+  s odběrem).
+- **`try/catch (Throwable)` kolem každé upomínky zvlášť** (uvnitř smyčky, ne kolem celého
+  `dispatch()`) — `VapidNotConfiguredException` z `createWebPush()` propadá ze
+  `sendReminder()` ven nezachycená, takže bez vlastního obalu by jedna špatně nakonfigurovaná
+  upomínka shodila celou dávku. Do logu jde jen `$e->getMessage()`, nikdy objekt výjimky (viz
+  sekce Tracy výše — tohle pravidlo teď chrání i log stream, který `devops` taví do konzole
+  Bunny, ne jen soubory na volume).
+- **Žádné zdvojené logování.** `WebPushSender` už každé odmítnutí/selhání jednotlivého odběru
+  loguje sám. `NotificationDispatcher` pro `notDelivered`/`noSubscribers` větve nic dalšího
+  neloguje — jen počítá. Loguje jen vlastní `catch (Throwable)` a souhrnnou zprávu o
+  `PlanResult::invalidDueDateServiceIds` (obojí věci, o kterých `WebPushSender` neví).
+- **`NotificationPlanner::plan()` vrací `PlanResult`** (`reminders` +
+  `invalidDueDateServiceIds: list<int>`). Datum splatnosti se parsuje **stejným** striktním
+  parserem pro obě větve (pevný den i klouzavá) — `App\Support\DueDateCalculator::parse()`
+  (`!Y-m-d`, vyhazuje `InvalidArgumentException`), ne surové `new DateTimeImmutable()`. Dřív
+  se takhle parsovala jen klouzavá větev, takže poškozené datum u služby s pevným dnem
+  splatnosti se srovnávalo jako string, nikdy se nerovnalo dnešku a detekce zůstávala slepá
+  právě pro běžnější případ; surový `DateTimeImmutable` navíc přijme relativní řetězce
+  (`"tomorrow"`, `"+1 day"`) a vyrobí platnou, ale nesmyslnou upomínku — striktní `!Y-m-d` je
+  odmítne. Poškozená položka se přeskočí (jinak by shodila `plan()` a s ním celou dávku ještě
+  před per-upomínkovou smyčkou v dispatcheru); planner zůstává čistý (bez loggeru) a vrací
+  **seznam ID** přeskočených služeb, ne jen počet — dispatcher je zaloguje jmenovitě
+  (`#3, #7`), ať je jasné, co jít opravit do Admineru; `DispatchSummary::invalidDueDates` je
+  `count(...)` toho seznamu.
+- **`NotificationPlanner` normalizuje `service.name`** (`strtr` nahrazuje `\r`/`\n` mezerou)
+  hned při stavbě `Reminder` — chrání log zprávy i push payload před log injection z přímého
+  zápisu do DB (formulář newline nedovolí).
+- **`App\Notification\NotificationSender`** — jednořádkové rozhraní (`sendReminder(Reminder):
+  SendResult`), které `WebPushSender implements`; `NotificationDispatcher` na něm závisí
+  místo na finální třídě, testy používají `Tests\Helpers\FakeSender` bez VAPID/HTTP/knihovny.
+- **Úklid expirovaných odběrů** (`SendResult::expiredEndpoints`, HTTP 404/410) dělá
+  `NotificationDispatcher` přes `PushSubscriptionRepository::deleteByEndpoint()` — `sender`
+  sám nic nemaže.
+- **`bin/notify.php`/`bin/migrate.php`**: `PHP_SAPI !== 'cli'` guard (defense-in-depth — dnes
+  nedosažitelné, docroot je `www/`). Container se staví přes
+  `Bootstrap::boot()->createContainer()` **uvnitř stejného `try/catch`** jako zbytek běhu —
+  jinak by neúspěšná konstrukce služby (`LibsqlDb::__construct()` s neplatným
+  `DATABASE_URL`/`DATABASE_TOKEN`) vyletěla ven a Tracy ji vysypala i s argumenty (viz sekce
+  Tracy výše). Do logu/STDERR jde vždy jen `$e->getMessage()`.
+- **`bin/notify.php` drží `flock(LOCK_EX | LOCK_NB)` na `{DATABASE_PATH}.lock`**
+  (`Bootstrap::resolveDatabasePath()`, sdílené s `Db`) jako primární obranu proti souběhu —
+  `UNIQUE` na `notification_log` je až druhá vrstva (chrání tabulku, ne před reálným
+  duplicitním odesláním). Cesta zámku se odvozuje od cesty k databázi místo natvrdo
+  `var/notify.lock` — logicky patří k té databázi, kterou hlídá, a `NotifyCliTest.phpt` tak
+  dostává izolovaný zámek zdarma spolu s izolovanou testovací DB (`DATABASE_PATH`), bez
+  vlastního přepínače. Bez zámku naměřeno přímo (`security`/`qa`): N souběžných běhů = N
+  reálných pushů (5 souběžných se 5 upomínkami → 30 pushů místo 5; 12 souběžných dá 1 dispatch
+  a 11 přeskočení se zámkem), okno je **celá doba dávky** (síťové timeouty), ne pár vteřin.
+  Obsazený zámek (`!flock(...)`) → `exit 0` (souběh není selhání) + jeden `ILogger::INFO`
+  řádek. **Neotevřitelný soubor zámku (`fopen()` vrátí `false` — cizí vlastník, read-only
+  volume, plný disk) je jiná věc než souběh** a nesmí se s ním plést: dřív obě větve sdílely
+  jednu podmínku a hlásily „souběžný běh", takže např. root vytvořený `var/notify.lock` přes
+  ruční `docker exec` udělal z notifikací trvalý tichý no-op pro `www-data`, dokud nepřišel
+  restart kontejneru (entrypoint srovná vlastnictví `var/`) — zavádějící diagnostika přesně
+  proti pravidlu „selhání nesmí být tiché". `fopen()` běží přes `@` + `error_get_last()`, aby
+  šlo do `ILogger::ERROR` zprávy dostat skutečnou OS příčinu, a končí `exit 1`, ne `exit 0`.
+- **`bin/notify.php` exit kód:** `0` jen když `notDelivered === 0 && failed === 0 &&
+  invalidDueDates === 0`. `undeliveredSubscriptions` (částečné selhání u jinak úspěšné
+  upomínky) se do exit kódu záměrně nepromítá — u appky s 1–2 odběry by jeden trvale
+  nefunkční prohlížeč jinak trvale barvil exit kód na červeno i při spolehlivém doručování
+  primárnímu zařízení (alarm fatigue); číslo je vidět ve stdout souhrnu pro člověka. Doběhne
+  čistě (no-op, exit `0`) i bez odběrů a bez VAPID configu **obecně**, ne jen když není nic
+  naplánováno — ověřeno reálným `docker compose run --rm php php bin/notify.php` (dev
+  i produkční `APP_ENV`).
+- **`DATABASE_PATH` (env, `%env.DATABASE_PATH%`)** — `Bootstrap.php` defaultuje na
+  `%rootDir%/var/kamto.db`, jde přepsat. Přidáno kvůli `NotifyCliTest.phpt` (izolovaná DB pro
+  reálný subprocess `bin/notify.php`, ne sdílené `var/kamto.db`). **Na Bunny se nemá
+  nastavovat** — omylem nastavená by tiše otevřela prázdnou/jinou databázi a appka by
+  nastartovala jako čerstvá bez chyby.
+- **Idempotence stojí na počtu ovlivněných řádků z `Db::execute()`** (`markSent()`
+  interpretuje `> 0` jako úspěšný INSERT). Ověřeno jen pro `PdoSqliteDb`. `LibsqlDb::execute()`
+  deleguje na `\LibSQL::execute()` — až přibude reálná extension, ověřit stejnou sémantiku,
+  jinak by `markSent()` hlásilo `true` i při no-op konfliktu a notifikace by chodily
+  opakovaně.
+- **Inc 5 přidá druhý dlouho žijící proces nad stejným SQLite souborem** (plánovací smyčka
+  vedle php-fpm). `PdoSqliteDb` nemá WAL ani `busy_timeout` (PDO default ~60 s, kontence
+  technicky projde, ale „database is locked" přestává být čistě teoretické). Neřešeno v Inc 4.
+
 ## Web Push (`WebPushSender`, VAPID) — Inc 3
 
-- **Nic se ještě nespouští.** `WebPushSender` je jen odesílací adaptér nad `minishlink/web-push`
-  — dispatch pipeline je Inc 4, HTTP endpointy pro subscribe/unsubscribe Inc 6, UI Inc 7.
+- **Dispatch pipeline běží od Inc 4** (`NotificationDispatcher`, `bin/notify.php`, viz sekce
+  výše) — `WebPushSender` sám zůstává čistý odesílací adaptér, HTTP endpointy pro
+  subscribe/unsubscribe jsou Inc 6, UI Inc 7.
 - **HTTP klient a PSR-17 factory se předávají explicitně** (`Nyholm\Psr7\Factory\Psr17Factory` +
   `Symfony\Component\HttpClient\Psr18Client`) — `minishlink/web-push` defaultně řeší obojí přes
   `php-http/discovery`, které bez konkrétní implementace projde `composer install`, ale spadne
@@ -186,9 +312,27 @@ tenhle soubor v syncu.
   a `tracy: logSeverity` nechat na `0` — jeho zvýšení by začalo logovat warningy/notice s
   celým trace, kde se stejná díra otevírá znovu.
 - `tracy: keysToHide` se aplikuje až v `Container::initialize()`, tedy **po** `createContainer()`
-  — výjimka spadlá dřív (kompilace DI, chybný NEON) se uloží bez filtru. Budoucí Inc 4 CLI proto
-  musí stavět kontejner stejně jako `bin/migrate.php` (přes `Bootstrap::boot()->createContainer()`),
-  ne si DI skládat ručně mimo tenhle běh.
+  — výjimka spadlá dřív (kompilace DI, chybný NEON) se uloží bez filtru. `bin/notify.php`/
+  `bin/migrate.php` proto musí stavět kontejner přes `Bootstrap::boot()->createContainer()`
+  a **uvnitř** stejného `try/catch` jako zbytek běhu, ne si DI skládat ručně mimo tenhle běh.
+- **Třetí past kolem `keysToHide` (po panelech výše a `SensitiveParameterValue`): seznam
+  nemaskuje skalární argumenty na řádku stack trace, i když je jméno v seznamu.**
+  Reprodukováno kanárkem: `DATABASE_DRIVER=libsql` + `DATABASE_TOKEN=DBTOKENCANARY9911` s
+  chybějící extension → `log/exception--*.md` obsahuje v plaintextu
+  `LibsqlDb->__construct($url = '…', $authToken = 'DBTOKENCANARY9911')`, přestože `authToken`
+  **je** v `tracy: keysToHide`. Maskování zabírá jen na dumpu proměnné/pole, ne na téhle
+  řádce v Markdownu (a stejně tak v HTML). Z toho plyne totéž pravidlo jako u
+  `SensitiveParameterValue` výše: primární obrana je „nikdy nelogovat objekt výjimky, jen
+  `$e->getMessage()`" a „nenechat výjimku uniknout mimo vlastní `try/catch`" — `keysToHide`
+  je až druhá vrstva, ne důvod myslet si, že stačí přidat jméno do seznamu. Proto
+  `bin/notify.php`/`bin/migrate.php` container-building krok leží uvnitř `try/catch` (viz
+  výše) — ne proto, že by `keysToHide` samo o sobě stačilo.
+- **Pravidlo „logovat jen `$e->getMessage()`" chrání i externí log stream, ne jen soubory na
+  volume.** Od chvíle, kdy `devops` taví `log/*.log` do konzole Bunny (`supervisord`
+  `tail -F`), by „vylepšení" odesílací cesty na `Debugger::log($e)`/logování celé výjimky
+  posílalo argumenty rámců přímo do hostovaného log streamu, ne jen do souboru na disku.
+  Ověřeno: `exception.log` (co se taví) nese jen třídu, zprávu a `file:line`; citlivý dump
+  žije výhradně v `.md`/`.html` souborech, které se netaví — dokud se drží pravidlo výše.
 
 ## Nette / presentery
 
@@ -310,6 +454,34 @@ tenhle soubor v syncu.
 
 ## Deploy / provoz
 
+- **Tracy log (`log/*.log`) je od Inc 4 tailovaný do kontejnerového stdout** (`[program:app-log]`
+  v `docker/supervisord.conf`, `tail -F -n 0` na všech šesti `Tracy\ILogger` úrovních —
+  `debug`/`info`/`warning`/`error`/`exception`/`critical.log`, `Logger::log()` píše každou
+  úroveň do vlastního souboru podle jména). Důvod: perzistentní volume na Bunny je mountnutý
+  na `var/`, ne na `log/` (`docker/entrypoint.prod.sh`, `Dockerfile`) a supervisord dosud
+  posílal na stdout jen `nginx`/`php-fpm` — jakýkoli `Tracy\ILogger::ERROR` (typicky trvale
+  ztracená notifikace z `NotificationDispatcher`, viz sekce Dispatch výše) tak byl v Bunny
+  konzoli neviditelný a zmizel při redeployi. Řešeno čistě na infra úrovni (`docker/`), beze
+  změny `app/`/`bin/` — jeden log sink (Tracy), jedna cesta ke čtení (stdout), žádná
+  duplicitní/rozjíždějící se logika zápisu chyb v CLI. `entrypoint.prod.sh` **předtouchuje**
+  všech šest `log/*.log` souborů před startem `supervisord` — `tail -F` na neexistující
+  soubor při startu programu spadne (supervisor by ho označil `FATAL`), pre-touch tomu
+  předchází. Ověřeno end-to-end: zápis do `log/error.log` uvnitř běžícího produkčního
+  kontejneru se objeví v `docker logs` do ~2 s.
+- **Vlastní STDOUT `bin/notify.php`** (souhrnný řádek `Naplánováno/odesláno/přeskočeno/
+  selhalo`) se v `docker logs` objeví **jen pokud proces spustí supervisord** (jako
+  `[program:]` se `stdout_logfile=/dev/stdout`, stejný vzor jako `nginx`/`php-fpm`/`app-log`)
+  — `docker exec ... php bin/notify.php` (ruční ladicí spuštění) jde jen do stdout toho
+  `exec`u, ne do hlavního PID 1 procesu, takže `docker logs` ho **nezachytí** (ověřeno).
+  **Pro Inc 5 plánovač:** ať smyčka, která volá `bin/notify.php` periodicky, běží jako
+  vlastní `[program:]` blok v `docker/supervisord.conf` (ne cron, ne samostatný `docker exec`
+  zvenčí) — jen tak jeho stdout (souhrn + navrhovaný denní heartbeat exit kódu, i při úspěchu)
+  skončí ve stejném `docker logs` proudu jako tailované Tracy chyby z `app-log`. Obojí
+  dohromady dá jeden konzistentní obrázek v Bunny konzoli; rozjetí do dvou různých kanálů
+  (např. cron zapisující jinam) by ten obrázek roztříštilo. Duplikovat souhrn/chyby ručně na
+  STDOUT/STDERR přímo v `bin/notify.php` (alternativa k tailování Tracy logu) proto **není
+  potřeba** — `app-log` pokrývá chybovou část beze změny `bin/`, a supervisord vzor pokryje
+  souhrnnou část, jakmile Inc 5 přidá plánovač jako `[program:]`.
 - Magic Containers tahají image jen z DockerHubu/GitHubu → GHCR (ne GitLab registry).
   Bunny action pinnutá na commit SHA.
 - Server blok `docker/nginx.prod.conf` držet v syncu s dev `docker/nginx.conf`.
