@@ -52,6 +52,11 @@ opravy dle nálezů → **master** (sign-off) → **commit**.
 - **payment** (za období): id, service_id (FK, CASCADE), period_year, period_month (1–12),
   due_date (ISO, plán), paid_date (ISO, NULL=nezaplaceno), amount (haléře), created_at ·
   UNIQUE(service_id, period_year, period_month). Pole note zrušeno migrací 005.
+- **push_subscription**: id, endpoint (URL, UNIQUE), p256dh, auth (Web Push klíče
+  z prohlížeče), created_at. Migrace 006.
+- **notification_log**: id, service_id (FK, CASCADE), period_year, period_month (1–12),
+  sent_at · UNIQUE(service_id, period_year, period_month) — eviduje, že notifikace za dané
+  období už byla odeslána (idempotence odesílání, nejvýš jedna notifikace na období). Migrace 006.
 - **_migration**: evidence migrací
 
 Stavy: paid_date!=NULL → zaplaceno; NULL a due_date<dnes → po splatnosti; jinak naplánováno.

@@ -3,9 +3,11 @@
 declare(strict_types=1);
 
 use App\Model\CategoryRepository;
+use App\Model\NotificationLogRepository;
 use App\Model\PaymentRepository;
 use App\Model\ServiceRepository;
 use Tester\Assert;
+use Tests\Helpers\FakeClock;
 use Tests\Helpers\TestDatabase;
 
 require __DIR__ . '/../bootstrap.php';
@@ -14,6 +16,7 @@ $db = TestDatabase::create();
 $categories = new CategoryRepository($db);
 $services = new ServiceRepository($db);
 $payments = new PaymentRepository($db);
+$notifications = new NotificationLogRepository($db, new FakeClock(new DateTimeImmutable('2026-07-25')));
 
 $categoryId = $categories->insert(['name' => 'Domácnost', 'color' => '#c1622e']);
 $serviceId = $services->insert([
@@ -77,5 +80,20 @@ Assert::exception(
 		'due_date' => '2026-12-01',
 		'amount' => 100,
 	]),
+	PDOException::class,
+);
+
+Assert::exception(
+	static fn() => $notifications->markSent($serviceId2, 2026, 0),
+	PDOException::class,
+);
+
+Assert::exception(
+	static fn() => $notifications->markSent($serviceId2, 2026, 13),
+	PDOException::class,
+);
+
+Assert::exception(
+	static fn() => $notifications->markSent(99999, 2026, 7),
 	PDOException::class,
 );

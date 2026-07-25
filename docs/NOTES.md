@@ -17,12 +17,25 @@ tenhle soubor v syncu.
 
 - **Peníze = integer haléře** (CZK×100), formátování až při zobrazení (`Money`, filtr `czk`).
 - `created_at` si generují repozitáře samy (`date(DATE_ATOM)`) — volající ho neposílá.
+  Pravidlo: auditní `created_at` takhle generuje repozitář sám, ale doménově významné časové
+  údaje (`paid_date`, `skipped_at`, `sent_at`) jdou přes injektovaný `App\Support\Clock`
+  (testovatelnost přes `FakeClock`) — nejde o nekonzistenci, ale o dva různé účely.
 - `payment` má `UNIQUE(service_id, period_year, period_month)`; `period_month` je NOT NULL
   i pro roční služby (roční se eviduje na svůj `due_month`).
 - `PaymentRepository::insertIgnore()` = `ON CONFLICT DO NOTHING`: idempotentní lazy vznik
   řádku i při souběhu dvou akcí. Existující řádek se **nikdy nepřepisuje** — chrání snapshot
   `amount`/`due_date` pořízený při prvním vzniku (pozdější změna `service.amount` se do
   existujících plateb nepropisuje).
+- `PushSubscriptionRepository::save()` = `ON CONFLICT (endpoint) DO UPDATE`, ale rotuje
+  **jen** `p256dh`/`auth` — `created_at` se úmyslně nepřepisuje. Prohlížeč čas od času otočí
+  klíče na stejném endpointu; pořád jde o tentýž odběr, ne o nový.
+- `NotificationLogRepository::markSent()` = `ON CONFLICT DO NOTHING`: `sent_at` je čas
+  **prvního** odeslání, opakované volání pro stejné `service_id`/období ho nepřepíše
+  (chráněno testem).
+- `notification_log` visí na `service` přes `ON DELETE CASCADE` — smazání služby smaže
+  i její historii odeslaných notifikací, takže `wasSent()` pak vrátí `false`. Záměr (žádná
+  osiřelá data), ale past pro budoucí sender (Inc 4): po smazání a znovuvytvoření služby může
+  notifikace za stejné období dorazit znovu.
 - `PaymentService::upsert()`: roční služba dostane `period_month = due_month` bez ohledu na
   předaný měsíc (obranná invariance); klouzavá služba (`is_sliding`) má `due_day` jen jako
   placeholder 1 a `due_date` se dopočítává na poslední den měsíce.

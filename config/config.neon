@@ -36,5 +36,7 @@ services:
 	- App\Model\CategoryRepository
 	- App\Model\ServiceRepository
 	- App\Model\PaymentRepository
+	- App\Model\PushSubscriptionRepository
+	- App\Model\NotificationLogRepository
 	- App\Support\SystemClock
 	- App\Payment\PaymentService

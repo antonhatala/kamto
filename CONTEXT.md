@@ -70,3 +70,21 @@ _Avoid_: výpadek, díra
 Všechny částky v DB i kódu jsou integer haléře (CZK × 100). Na CZK se formátuje až
 při zobrazení (`Money`/filter `|czk`).
 _Avoid_: float koruny, desetinná čísla
+
+**Odběr notifikací** (`push_subscription`):
+Web Push registrace jednoho zařízení/prohlížeče k odběru notifikací — identita je `endpoint`,
+`p256dh`/`auth` jsou šifrovací klíče, které k němu prohlížeč vydá. Jeden řádek na zařízení/
+prohlížeč; re-subscribe se stejným endpointem jen otočí klíče (prohlížeč je čas od času
+rotuje), pořád jde o tentýž odběr.
+_Avoid_: registrace, token, device
+
+**Záznam odeslané notifikace** (`notification_log`):
+Evidence, že notifikace za dané období už byla odeslána — nejvýš jeden řádek na službu
+a období, drží idempotenci odesílání (žádná duplicitní notifikace). Není to historie
+k prohlížení uživatelem.
+_Avoid_: historie notifikací, audit
+
+**Notifikace** (`notification`, push notification):
+Kanonické slovo pro UI i dokumentaci — upomínka na blížící se/po splatnosti platbu doručená
+přes Web Push.
+_Avoid_: upozornění, oznámení
