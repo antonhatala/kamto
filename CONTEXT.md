@@ -85,6 +85,15 @@ k prohlížení uživatelem.
 _Avoid_: historie notifikací, audit
 
 **Notifikace** (`notification`, push notification):
-Kanonické slovo pro UI i dokumentaci — upomínka na blížící se/po splatnosti platbu doručená
-přes Web Push.
+Kanonické slovo pro UI i dokumentaci — doručená upomínka na platbu přes Web Push. U pevného
+dne splatnosti přijde **přesně v den splatnosti** (nikdy dřív, nikdy znovu po splatnosti);
+u služby „Kdykoliv v měsíci" 3 dny před koncem měsíce (`NotificationPlanner::SlidingLeadDays`).
 _Avoid_: upozornění, oznámení
+
+**Upomínka** (`Reminder`, `ReminderKind`):
+Naplánovaný kandidát na odeslání, který pro daný den vybere `NotificationPlanner` — ještě
+neodeslaný, na rozdíl od „Notifikace" výše (ta je už doručená). Nese službu, období
+(`periodYear`/`periodMonth`), druh (`Due`/`Sliding` — `ReminderKind` je pure enum, ne backed
+stringy), částku v haléřích a `dueDate` (u klouzavé poslední den měsíce, jinak den splatnosti;
+u existujícího payment řádku zamrzlý snapshot).
+_Avoid_: notifikace (dokud není odeslaná), kandidát

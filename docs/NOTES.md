@@ -56,6 +56,35 @@ tenhle soubor v syncu.
   skutečným kalendářem — řeší i stoletou výjimku (2100 není přestupný) a nezávisí na
   `ext-calendar` (v image není).
 
+## Notifikace (`NotificationPlanner`)
+
+- `NotificationPlanner::plan()` je čistá selekce (žádné I/O mimo dva SELECTy) — bere „dnes"
+  jako explicitní parametr `DateTimeImmutable`, ne injektovaný `Clock` (stejný vzor jako
+  `MonthlyOverview::build()`); Clock si drží až volající (budoucí sender/cron, Inc 3+), který
+  zavolá `$clock->now()` a výsledek do `plan()` předá.
+- Existuje-li `payment` řádek pro dané období, jeho `due_date`/`amount` jsou **ground truth**
+  — planner je nepřepočítává z aktuální konfigurace služby. Sdílí tak stejné pravidlo jako
+  `MonthlyOverview`/`ServiceHistory`/`PaymentCell`/`PaymentExport`: pozdější změna `due_day`
+  služby se do už vzniklého řádku nepropisuje (viz `PaymentRepository::insertIgnore()` výše).
+  Bez řádku se datum dopočítá čerstvě přes `DueDateCalculator` (klamp dne řeší tam, ne tady).
+- Pevný den splatnosti: notifikace padne **právě** v den, kdy `dnes == due_date` — žádné
+  opakování po splatnosti (na rozdíl od dashboardu, kde „po splatnosti" trvá, dokud se
+  nezaplatí). Klouzavá služba (`is_sliding`) notifikuje `NotificationPlanner::SlidingLeadDays`
+  (3) dní před `dueDate` — `DueDateCalculator::LastDayOfMonth` je základ **jen bez**
+  existujícího payment řádku; existuje-li řádek, odečítá se od jeho (zamrzlého) `due_date`,
+  ne od aktuálního konce měsíce. Důsledek: po přepnutí služby z pevného dne na klouzavou nad
+  už rozehraným řádkem (např. `due_date = 2026-07-10`) padne upomínka na `snapshot − 3`
+  (`2026-07-07`), teprve další měsíc bez řádku už na EOM−3. Odečtení dnů řeší
+  `DateTimeImmutable::modify()` nad skutečným kalendářem (funguje i pro přestupný únor).
+- Zaplaceno nebo přeskočeno (`isSettled()`) → žádná notifikace; archivovanou službu už
+  vyloučí `ServiceRepository::findAll()` (výchozí `includeArchived = false`).
+- `plan()` normalizuje `$today` na `Europe/Prague` (`setTimezone()`) hned na začátku — porovnává
+  se přes stringy `Y-m-d`, takže instance v UTC by kolem půlnoci posunula kalendářní den (a u
+  roční služby na přelomu prosince/ledna i celý rok).
+- **Vynechaný běh notifikaci nenahradí** — pokud plánovač neproběhne přesně v den `due_date`/
+  `EOM−3`, notifikace za to období se už nepošle (žádný catch-up přes `notification_log`).
+  Vědomé rozhodnutí pro tento increment; catch-up je v backlogu schváleného plánu.
+
 ## Nette / presentery
 
 - Stavové akce = jen POST signály (`#[Requires(methods: 'POST')]`) — automatická

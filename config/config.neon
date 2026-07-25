@@ -40,3 +40,4 @@ services:
 	- App\Model\NotificationLogRepository
 	- App\Support\SystemClock
 	- App\Payment\PaymentService
+	- App\Notification\NotificationPlanner
