@@ -11,6 +11,7 @@ application:
 	mapping: App\Presenters\*Presenter
 
 latte:
+	debugger: false
 	extensions:
 		- App\Latte\MoneyExtension
 
@@ -25,6 +26,24 @@ http:
 session:
 	savePath: %rootDir%/var/sessions
 	expiration: 14 days
+
+tracy:
+	keysToHide:
+		- passwordHash
+		- appPasswordHash
+		- APP_PASSWORD_HASH
+		- privateKey
+		- vapidPrivateKey
+		- VAPID_PRIVATE_KEY
+		- publicKey
+		- vapidPublicKey
+		- VAPID_PUBLIC_KEY
+		- DATABASE_TOKEN
+
+di:
+	debugger: false
+	export:
+		parameters: false
 
 services:
 	router: App\Router\RouterFactory::createRouter

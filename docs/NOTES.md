@@ -85,6 +85,31 @@ tenhle soubor v syncu.
   `EOM−3`, notifikace za to období se už nepošle (žádný catch-up přes `notification_log`).
   Vědomé rozhodnutí pro tento increment; catch-up je v backlogu schváleného plánu.
 
+## Tracy debug bar — únik tajností (bezpečnostně citlivé, dev mode)
+
+- **`Debugger::$keysToHide` samo o sobě nestačí** — platí jen pro `Debugger::dump()`/`barDump()`.
+  Bar panely i `BlueScreen` mají **vlastní** `keysToHide` seznamy a volají `Dumper` napřímo.
+  Jediná cesta, co naplní oba najednou, je `tracy: keysToHide: [...]` v `config.neon`.
+- I tak zůstávají `di: debugger: false` a `latte: debugger: false` nutné — `ContainerPanel`
+  (instance služeb) a `LattePanel` (proměnné šablony, včetně globálu `$user` → autentikátor)
+  dumpují přes `Dumper::toHtml(..., [LIVE => true])` bez `KEYS_TO_HIDE` vůbec, takže žádný seznam
+  klíčů je nezachrání — ověřeno kanárky, oba panely leakovaly i s `tracy: keysToHide` nastaveným.
+- Ověřeno kanárky i reálnou výjimkou přes `WebPush::__construct()` (`log/exception--*.html`/
+  `.md`) — nula výskytů pro tyto cesty. Jen dev mode; v produkci se bar nerenderuje vůbec.
+- **`keysToHide` filtruje podle jmen, ne podle obsahu — a tady má díru.** Argument označený
+  `#[\SensitiveParameter]` (v knihovně `VAPID::getVapidHeaders()` — volá se při každém odeslání
+  — a `Encryption::*`) PHP zabalí do `SensitiveParameterValue`, jehož hodnota leží pod property
+  `value`; žádný seznam jmen v `keysToHide` ji nezachytí. Reprodukováno i v **produkčním**
+  režimu (`Debugger::$logSeverity` na tom nic nemění) — leakuje `.html` i `.md`. Plyne z toho
+  pravidlo: z odesílací cesty logovat **jen `$e->getMessage()`**, nikdy objekt výjimky
+  (`WebPushSender` to tak dělá — **Inc 4 to nesmí „vylepšit"** na logování celé výjimky/trace),
+  a `tracy: logSeverity` nechat na `0` — jeho zvýšení by začalo logovat warningy/notice s
+  celým trace, kde se stejná díra otevírá znovu.
+- `tracy: keysToHide` se aplikuje až v `Container::initialize()`, tedy **po** `createContainer()`
+  — výjimka spadlá dřív (kompilace DI, chybný NEON) se uloží bez filtru. Budoucí Inc 4 CLI proto
+  musí stavět kontejner stejně jako `bin/migrate.php` (přes `Bootstrap::boot()->createContainer()`),
+  ne si DI skládat ručně mimo tenhle běh.
+
 ## Nette / presentery
 
 - Stavové akce = jen POST signály (`#[Requires(methods: 'POST')]`) — automatická
