@@ -8,3 +8,10 @@ parameters:
 	# Hodnota níže je jen placeholder — NENÍ platný bcrypt hash, nahraď ho svým (jinak se nepřihlásíš).
 	# (Záměrně tu není funkční hash — ať se do gitu nedostane reálná, byť localhost-only, credential.)
 	appPasswordHash: 'REPLACE_ME_bcrypt_hash'
+
+	# Push notifikace jsou nepovinné — bez VAPID klíčů appka funguje dál. Jak klíče
+	# vygenerovat a co znamená jejich rotace: docs/NOTES.md, sekce „Web Push".
+	vapid:
+		publicKey: 'REPLACE_ME_vapid_public_key'
+		privateKey: 'REPLACE_ME_vapid_private_key'
+		subject: 'mailto:you@example.com'

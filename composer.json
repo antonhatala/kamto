@@ -6,6 +6,7 @@
 	"require": {
 		"php": "^8.5",
 		"latte/latte": "^3.1",
+		"minishlink/web-push": "^11.0",
 		"nette/application": "^3.3",
 		"nette/bootstrap": "^3.3",
 		"nette/di": "^3.2",
@@ -13,6 +14,11 @@
 		"nette/http": "^3.4",
 		"nette/robot-loader": "^4.1",
 		"nette/security": "^3.2",
+		"nyholm/psr7": "^1.8",
+		"psr/http-client": "^1.0",
+		"spomky-labs/base64url": "^2.0",
+		"symfony/http-client": "^7.4",
+		"symfony/http-foundation": "^7.4",
 		"tracy/tracy": "^2.12"
 	},
 	"autoload": {
@@ -26,6 +32,7 @@
 		}
 	},
 	"config": {
+		"allow-plugins": false,
 		"sort-packages": true
 	},
 	"minimum-stability": "stable",

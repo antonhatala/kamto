@@ -11,6 +11,9 @@ services:
       DATABASE_DRIVER: ${DATABASE_DRIVER:-}
       DATABASE_URL: ${DATABASE_URL:-}
       DATABASE_TOKEN: ${DATABASE_TOKEN:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
 
   nginx:
     image: nginx:alpine
@@ -31,10 +34,13 @@ services:
       - ./docker/adminer-login.php:/var/www/html/plugins-enabled/login-password-less.php:ro
 
   composer:
-    image: composer:2
+    build:
+      context: .
+      target: development
+    entrypoint: ["composer"]
     profiles: ["tools"]
     volumes:
-      - .:/app
+      - .:/var/www/html
 
   node:
     image: node:24-alpine

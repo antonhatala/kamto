@@ -15,6 +15,8 @@ FROM php:8.5-fpm AS base
 
 RUN cp /usr/local/etc/php/php.ini-production /usr/local/etc/php/php.ini
 
+RUN docker-php-ext-install bcmath
+
 COPY docker/php.ini /usr/local/etc/php/conf.d/kamto.ini
 
 ARG LIBSQL_EXT_URL=""
@@ -32,6 +34,11 @@ RUN if [ -n "$LIBSQL_EXT_URL" ]; then \
 WORKDIR /var/www/html
 
 FROM base AS development
+
+RUN apt-get update \
+	&& apt-get install -y --no-install-recommends unzip \
+	&& rm -rf /var/lib/apt/lists/*
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 FROM base AS production
 

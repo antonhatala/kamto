@@ -85,6 +85,86 @@ tenhle soubor v syncu.
   `EOM−3`, notifikace za to období se už nepošle (žádný catch-up přes `notification_log`).
   Vědomé rozhodnutí pro tento increment; catch-up je v backlogu schváleného plánu.
 
+## Web Push (`WebPushSender`, VAPID) — Inc 3
+
+- **Nic se ještě nespouští.** `WebPushSender` je jen odesílací adaptér nad `minishlink/web-push`
+  — dispatch pipeline je Inc 4, HTTP endpointy pro subscribe/unsubscribe Inc 6, UI Inc 7.
+- **HTTP klient a PSR-17 factory se předávají explicitně** (`Nyholm\Psr7\Factory\Psr17Factory` +
+  `Symfony\Component\HttpClient\Psr18Client`) — `minishlink/web-push` defaultně řeší obojí přes
+  `php-http/discovery`, které bez konkrétní implementace projde `composer install`, ale spadne
+  až za runtime.
+- **SSRF hardening.** Bez zásahu použije `Psr18ClientDiscovery` tovární `HttpClient::create()`
+  (redirect limit 20, timeout 60 s, bez horní meze na celkovou dobu, žádný private-network
+  guard) — POST vracející `3xx` by zasáhl libovolnou interní adresu a spojení by šlo držet
+  otevřené donekonečna. `NoPrivateNetworkHttpClient` (vyžaduje navíc `symfony/http-foundation`
+  kvůli `IpUtils` — **nevyhazovat kvůli velikosti**, `security` prověřil 23 způsobů obcházení
+  guardu — IPv4-mapped IPv6, oktalové/decimální IP zápisy, `[::1]`, cloud metadata
+  `169.254.169.254`, userinfo triky, DNS rebinding — a vlastní filtr by je musel replikovat
+  bez pokrytí v testech). Mechanismus: `dnsResolve()`+`ipCheck()` PŘED požadavkem na cílový
+  host, `on_progress` callback navíc ověří `primary_ip` PŘI navazování spojení (chrání i mezi
+  DNS lookupem a connectem).
+  **PAST (potkalo nás to potřetí): `NoPrivateNetworkHttpClient` má vlastní `defaultOptions`
+  a konfiguraci vnitřního `HttpClient::create()` ignoruje úplně** — `max_redirects`, `timeout`
+  i `max_duration` musí jít přes `NoPrivateNetworkHttpClient::withOptions([...])` na wrapperu
+  samotném, jinak si wrapper vezme tovární defaulty (redirect 20, timeout ~60 s, `max_duration`
+  0 = bez horní meze) bez ohledu na to, co dostal vnitřní klient. Vnitřní `HttpClient::create()`
+  necháváme se stejnými hodnotami jen pro případ, že by někdo wrapper v budoucnu odstranil —
+  zdroj pravdy je ale `withOptions()`. Ověřeno měřením (`httpbin.org/delay/30`): bez
+  `withOptions()` idle timeout ~60 s, s ním 10 s.
+  Druhá vrstva: `sendReminder()` zahazuje odběr, jehož `endpoint` není `https://` nebo jehož
+  `p256dh`/`auth` po base64url dekódování nemá přesně 65/16 bajtů (RFC 8291) — jinak
+  `WebPush::prepare()` tiše pošle nešifrovaný payload s `Content-Length: 0`, push služba
+  odpoví 201 a bez guardu by to vykázalo jako doručeno (whitespace `auth` je neprázdný string,
+  ale dekóduje na 0 bajtů). Validace při zápisu (Inc 6) je **druhá** vrstva, ne náhrada.
+- **VAPID klíče** (`VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT`, `%vapid.*%`, defaulty
+  `''`) — stejný vzor jako `APP_PASSWORD_HASH`. Generování páru:
+  `docker compose run --rm php php -r "require 'vendor/autoload.php'; print_r(Minishlink\WebPush\VAPID::createVapidKeys());"`
+  — **rotace páru zneplatní všechny existující odběry** (prohlížeč váže `push_subscription` na
+  veřejný klíč, kterým se přihlásil).
+- **Chybějící/nevalidní VAPID nesmí shodit boot, ale musí hlasitě selhat při odeslání.**
+  `createWebPush()` (na začátku `sendReminder()`) `trim()`uje hodnoty, ověří `subject` prefix
+  `mailto:`/`https:` (RFC 8292 — jinak FCM/Mozilla odmítnou vše 400/403) a obalí `VAPID::validate()`
+  do vlastního `try/catch` → `VapidNotConfiguredException` s `previous` (ne syrová knihovní
+  výjimka, kterou by Inc 4 musel matchovat textem). `WebPush` instance je memoizovaná.
+- **Payload je vždy `aes128gcm`** (RFC 8291, natvrdo v `Subscription::create()`). Jméno služby
+  i částka smí do JSON payloadu (šifrované, čte jen prohlížeč/OS), ale ne do HTTP hlaviček
+  (`Topic` se nenastavuje vůbec). Payload nad `Encryption::MAX_PAYLOAD_LENGTH` (4078 B) se
+  nezkouší poslat — jeden ERROR log, `SendResult::attemptFailed()`.
+- **TTL** — knihovní default 2 419 200 s (28 dní) by dovolil „Splatnost dnes" dorazit o měsíc
+  později. `Due` = 86 400 s pevně; `Sliding` = zbytek do `Reminder::$dueDate 23:59:59`
+  (`Europe/Prague`, `Clock::now()`), floor 86 400 s.
+- **Text notifikace** (`NotificationMessage::fromReminder()`) — `Due` „Splatnost dnes", `Sliding`
+  „Zaplaťte do konce měsíce" s datem z `Reminder::$dueDate` (zamrzlý snapshot, nikdy přepočtený).
+  Datum parsuje `App\Support\DueDateCalculator::parse()` (`createFromFormat('!Y-m-d', ...)` +
+  `getLastErrors()`) — prázdný/přetékající den (`2026-02-30`) vyhodí výjimku místo tichého „teď"
+  nebo tichého přetečení do jiného měsíce. Cílová URL je natvrdo `/` (dashboard).
+- **`sendReminder(Reminder): SendResult`** — `delivered`/`failed`/`expiredEndpoints` (404/410)
+  rozlišuje světy, které by prázdné pole/nula splynuly: vše doručeno, nula odběrů
+  (`SendResult::nothingToSend()`), selhání celého pokusu (`SendResult::attemptFailed()` — vždy
+  `failed >= 1`, i při nule odběrů). `3xx` se **nepočítá** jako doručeno (knihovní
+  `MessageSentReport::isSuccess()` je jen `< 400` — vlastní kontrola vyžaduje navíc `< 300`).
+  Granularita „jedna upomínka = jedno volání" (ne dávkový `flush()`) zůstává — `notification_log`
+  je per služba+období.
+- **Chyby po jednotlivých odběrech se navzájem neruší** — `try/catch` kolem `Subscription::create()`
+  + `sendOneNotification()` per odběr; transportní chyby navíc `WebPush::flush()` sám chytá jako
+  `ClientExceptionInterface` a vrací jako neúspěšný `MessageSentReport` (ne výjimku).
+- **Logování přes `Tracy\ILogger`** (autowired, žádný `error_log`/`echo`). Loguje se host+`id`
+  odběru (`#12 (push.example.com)`), nikdy celý `endpoint` (capability URL, žije na perzistentním
+  volume) — text chyby/odpovědi od knihovny/push služby se `str_ireplace`m (case-insensitive —
+  Symfony normalizuje host v chybové hlášce na malá písmena, viz `NoPrivateNetworkHttpClient`)
+  zbaví syrového endpointu **i** jeho posledního cestového segmentu (token), protože push
+  služby občas ve zprávě vypíšou jen token, ne celou URL. Log nese i HTTP status a zkrácené
+  tělo odpovědi (FCM/Mozilla tam vysvětlují 4xx). Do `WebPush` se nepředává PSR-3 logger —
+  knihovní `trigger_error()` (chybějící `ext-gmp`/
+  `ext-bcmath`) jde přes standardní PHP error handler; **v dev módu bez bcmath je to fatální**
+  (exit 255, notice se nedá odchytit `catch (Throwable)`) — proto `bcmath` v Dockerfile (`base`
+  stage) a `WebPushSenderTest.phpt` bez potlačeného `error_reporting`.
+- **Testovatelnost bez sítě:** nepovinný `Psr\Http\Client\ClientInterface` (`null` v produkci →
+  hardened klient výše). Testy injektují `FakeHttpClient` (status kódy/`Throwable`/hotové
+  `ResponseInterface`) a reálné platné `p256dh` přes `VAPID::createVapidKeys()` (stejná P-256
+  křivka). SSRF hardening je ověřený ručně na živé síti (viz PR), ne v testech (žádná síť
+  v testech).
+
 ## Tracy debug bar — únik tajností (bezpečnostně citlivé, dev mode)
 
 - **`Debugger::$keysToHide` samo o sobě nestačí** — platí jen pro `Debugger::dump()`/`barDump()`.
@@ -242,6 +322,78 @@ tenhle soubor v syncu.
   jede přes prosté `BEGIN`/`COMMIT`/`ROLLBACK` na hlavním spojení, ne přes objekt
   `\LibSQLTransaction` (nedoloženo, že umí `query()`) — až extension přibude, ověřit.
   Instalace se pak řeší v Dockerfile.
+- `minishlink/web-push` (Inc 3) vyžaduje ve svém `composer.json` `ext-curl`/`ext-json`/
+  `ext-mbstring`/`ext-openssl` (composer platform check při `composer install`) — ověřeno,
+  že `php:8.5-fpm` (base stage, tedy `development` i `production`) je má všechny zabudované
+  bez zásahu do Dockerfile (`php -m` v postaveném produkčním image). CI (`deploy.yml`
+  `test` job, `shivammathur/setup-php`) je má pravděpodobně v defaultu taky, ale `curl`/
+  `openssl`/`json` jsou pro jistotu přidané explicitně do `extensions:` (odpovídá přesně
+  platform require balíčku) — ať build CI nezávisí na nezdokumentovaném defaultu.
+- Přírůstek `minishlink/web-push` + `symfony/http-client` + `nyholm/psr7` do produkčního
+  (`--no-dev`) vendoru změřen přímo (`du -sb` uvnitř `vendor` stage, před/po): **+2,6 MB**
+  (2,57 MB → 5,17 MB), ne +4,4 MB jak zněl původní odhad (rozdíl je pravděpodobně z počítání
+  přes bloky/`du -sh` zaokrouhlení — přes 800 nových drobných souborů). Celý produkční image
+  vyrostl ze 567,8 MB na 570,5 MB (+2,7 MB) — pro Bunny Magic Containers zanedbatelné.
+- **VAPID klíče v produkci jdou stejnou cestou jako `APP_PASSWORD_HASH`/`DATABASE_URL`/
+  `DATABASE_TOKEN`:** `deploy.yml` (GitHub Actions) tahle runtime tajemství vůbec nezná —
+  `container-update-image` jen přepne image tag na běžícím kontejneru, environment proměnné
+  jsou nastavené přímo na Bunny Magic Containers (dashboard/API), přežívají redeploy a
+  nejsou součástí CI pipeline. `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT` se tam
+  doplní stejným postupem, až uživatel vygeneruje reálný pár — žádná změna `deploy.yml`
+  ani nový GitHub secret není potřeba (bez klíčů appka dál nastartuje, jen `sendReminder()`
+  vyhodí `VapidNotConfiguredException` — ověřeno startem produkčního image bez `VAPID_*` env).
+- `docker-compose.yml` (`php` služba) propouští `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/
+  `VAPID_SUBJECT` z hosta stejným vzorem (`${VAR:-}`) jako `APP_PASSWORD_HASH`/`DATABASE_*` —
+  potřeba pro Inc 4 CLI (`docker compose run --rm php ...`) i e2e, symetricky s existující
+  env cestou; `config/config.local.neon` zůstává alternativa pro čistě lokální vývoj.
+- `deploy.yml` `test` job má krok `composer audit --locked` (packagist API, bez tajností,
+  pár sekund) — s 38 balíky v locku (Inc 3 přidal JWT/HTTP strom) už má smysl. Ověřeno lokálně
+  čisté (0 advisories, exit 0) proti stávajícímu `composer.lock`.
+- `php-http/discovery` (tranzitivní přes `minishlink/web-push`) je `type: composer-plugin` —
+  dnes ho blokuje jen fail-closed default Composeru (`allow-plugins` v `composer.json` není
+  nastavené). Explicitní `"config": {"allow-plugins": false}` by fail-closed stav odvázalo od
+  defaultu konkrétní verze Composeru — doporučeno, ale zatím **neaplikováno** (koordinace s
+  `backend-dev`, který `composer.json` mění souběžně). Funkčně na tom nic nezávisí: discovery
+  najde `symfony/http-client`/`nyholm/psr7` přes vestavěné `Common(Psr17)ClassesStrategy`
+  (hardcoded seznam FQCN → balíček), ne přes dynamickou strategii generovanou tímto pluginem —
+  ověřeno end-to-end (produkční image nastartuje, `WebPushSenderTest` prochází) i s pluginem
+  blokovaným, jak je tomu už dnes.
+- **`ext-bcmath` je v `base` stage Dockerfilu** (`docker-php-ext-install bcmath`, hned první
+  `RUN` v `base`, žádné `apt-get`/systémová lib potřeba — oficiální `php` image má build
+  toolchain pro `docker-php-ext-install` už zabudovaný). Bez `gmp`/`bcmath` volá
+  `minishlink/web-push` (`Utils::checkRequirement()`) `trigger_error(E_USER_NOTICE)`, což v
+  devu s Tracy `strictMode = true` skončí jako neodchytnutelná `ErrorException`
+  (`DevelopmentStrategy` ji neodhodí k zachycení) — funkční regrese, ne jen rychlostní
+  optimalizace (v produkci Tracy notice jen loguje, takže to prošlo nepovšimnuté). Zvolen
+  `bcmath` před `gmp`: `gmp` je jen rychlejší ECC podpis (zanedbatelné pro objem push
+  notifikací v single-user appce), navíc by vyžadoval `libgmp-dev` v image navíc —
+  `bcmath` je bezezbytku dostačující a nejlevnější cesta k odstranění notice. Dopad na
+  velikost produkčního image změřen (`docker inspect .Size` před/po): **+131 KB**
+  (571 116 498 → 571 250 443 B) — zanedbatelné. `extensions:` v `deploy.yml` doplněno o
+  `bcmath` (dev/CI/produkce na stejné sadě rozšíření). Ověřeno `php -m` v dev kontejneru
+  (`docker compose run --rm php php -m`) i v postaveném produkčním image.
+- **Tool služba `composer` v `docker-compose.yml` jede z vlastního `Dockerfile` (`target:
+  development`), ne z čistého `composer:2` image.** Důvod: čistý `composer:2` image nemá
+  `bcmath` (ani žádné z rozšíření přidaných do `base` stage) — dokumentovaný příkaz
+  `docker compose run --rm composer test` (CLAUDE.md) by tak běžel na jiné sadě rozšíření
+  než `php` služba/CI/produkce a testy by tam padaly na věcech, které jinde procházejí
+  (viz `WebPushSenderTest`/`Utils::checkRequirement()` výše). Přepnutím na `target: development`
+  má tool služba **stejný obraz** jako `php` — jedno místo pravdy pro rozšíření (`base` stage
+  Dockerfilu), žádná duplicitní definice. `development` stage navíc dostává `unzip`
+  (`apt-get`) + `composer` binárku (`COPY --from=composer:2 /usr/bin/composer`) — bez `unzip`
+  (a bez `ext-zip`, který `php:8.5-fpm` nemá) čerstvý `composer install` selže na
+  `ZipDownloader`: „zip extension and unzip/7z commands are both missing" (ověřeno reprodukcí
+  před opravou). `entrypoint: ["composer"]` je nutný override — bez něj by `docker-php-entrypoint`
+  (default z `php:8.5-fpm`) `exec`oval první argument (`test`/`install`) přímo jako systémový
+  příkaz, ne jako subpříkaz Composeru (jen `-f…`/`--…` prefix spouští zvlášť ošetřenou větev
+  pro `php-fpm`). Produkční stage zůstává beze změny (dědí přímo z `base`, ne z `development`)
+  — `composer`/`unzip` tam nejsou a nemají být. `vendor` stage (multi-stage build pro produkční
+  image) zůstává na čistém `composer:2` záměrně — je to jednorázový build krok bez běhu
+  aplikačního kódu, platform-check `minishlink/web-push` (`ext-curl`/`json`/`mbstring`/`openssl`)
+  tam neřeší `bcmath`/`gmp` (ty nejsou v `composer.json` require, jen doporučení knihovny za
+  běhu), takže na tom nezáleží. Ověřeno: dokumentovaný `docker compose run --rm composer test`
+  (PHPStan 0 chyb + 29/29 testerů, PHP 8.5.x shodné s `php` službou) i čerstvý `composer install`
+  (bez existujícího `vendor/`, reálné stažení+extrakce přes `unzip`) v izolovaném testu.
 
 ## Produkční hardening (neměnit bez rozmyslu)
 

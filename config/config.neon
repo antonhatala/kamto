@@ -7,6 +7,11 @@ parameters:
 		url: %env.DATABASE_URL%
 		token: %env.DATABASE_TOKEN%
 
+	vapid:
+		publicKey: %env.VAPID_PUBLIC_KEY%
+		privateKey: %env.VAPID_PRIVATE_KEY%
+		subject: %env.VAPID_SUBJECT%
+
 application:
 	mapping: App\Presenters\*Presenter
 
@@ -60,3 +65,8 @@ services:
 	- App\Support\SystemClock
 	- App\Payment\PaymentService
 	- App\Notification\NotificationPlanner
+	webPushSender: App\Notification\WebPushSender(
+		vapidPublicKey: %vapid.publicKey%
+		vapidPrivateKey: %vapid.privateKey%
+		vapidSubject: %vapid.subject%
+	)

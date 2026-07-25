@@ -34,3 +34,23 @@ Assert::same('2028-02-29', DueDateCalculator::calculate(29, 2028, 2));
 Assert::same('2026-02-28', DueDateCalculator::calculate(29, 2026, 2));
 Assert::same('2027-02-28', DueDateCalculator::calculate(29, 2027, 2));
 Assert::same('2100-02-28', DueDateCalculator::calculate(29, 2100, 2));
+
+Assert::same('2026-07-15', DueDateCalculator::parse('2026-07-15')->format('Y-m-d'));
+Assert::same('2024-02-29', DueDateCalculator::parse('2024-02-29')->format('Y-m-d'));
+
+Assert::exception(
+	static fn() => DueDateCalculator::parse(''),
+	InvalidArgumentException::class,
+);
+Assert::exception(
+	static fn() => DueDateCalculator::parse('not-a-date'),
+	InvalidArgumentException::class,
+);
+Assert::exception(
+	static fn() => DueDateCalculator::parse('2026-02-30'),
+	InvalidArgumentException::class,
+);
+Assert::exception(
+	static fn() => DueDateCalculator::parse('2026-13-01'),
+	InvalidArgumentException::class,
+);

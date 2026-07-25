@@ -26,6 +26,9 @@ final class Bootstrap
 			'APP_PASSWORD_HASH' => '',
 			'DATABASE_URL' => '',
 			'DATABASE_TOKEN' => '',
+			'VAPID_PUBLIC_KEY' => '',
+			'VAPID_PRIVATE_KEY' => '',
+			'VAPID_SUBJECT' => '',
 		];
 		$configurator->addDynamicParameters(['env' => $env]);
 
