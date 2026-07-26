@@ -250,17 +250,33 @@ skutečně odešle, další běh po úspěchu už sendera nevolá).
   do vlastního `try/catch` → `VapidNotConfiguredException` s `previous` (ne syrová knihovní
   výjimka, kterou by Inc 4 musel matchovat textem). `WebPush` instance je memoizovaná.
 - **Payload je vždy `aes128gcm`** (RFC 8291, natvrdo v `Subscription::create()`). Jméno služby
-  i částka smí do JSON payloadu (šifrované, čte jen prohlížeč/OS), ale ne do HTTP hlaviček
-  (`Topic` se nenastavuje vůbec). Payload nad `Encryption::MAX_PAYLOAD_LENGTH` (4078 B) se
-  nezkouší poslat — jeden ERROR log, `SendResult::attemptFailed()`.
+  smí do JSON payloadu (šifrované, čte jen prohlížeč/OS) — **částka ne, viz rozhodnutí níže**.
+  Do HTTP hlaviček (`Topic` se nenastavuje vůbec) nepatří nic z toho. Payload nad
+  `Encryption::MAX_PAYLOAD_LENGTH` (4078 B) se nezkouší poslat — jeden ERROR log,
+  `SendResult::attemptFailed()`.
 - **TTL** — knihovní default 2 419 200 s (28 dní) by dovolil „Splatnost dnes" dorazit o měsíc
   později. `Due` = 86 400 s pevně; `Sliding` = zbytek do `Reminder::$dueDate 23:59:59`
   (`Europe/Prague`, `Clock::now()`), floor 86 400 s.
-- **Text notifikace** (`NotificationMessage::fromReminder()`) — `Due` „Splatnost dnes", `Sliding`
-  „Zaplaťte do konce měsíce" s datem z `Reminder::$dueDate` (zamrzlý snapshot, nikdy přepočtený).
-  Datum parsuje `App\Support\DueDateCalculator::parse()` (`createFromFormat('!Y-m-d', ...)` +
-  `getLastErrors()`) — prázdný/přetékající den (`2026-02-30`) vyhodí výjimku místo tichého „teď"
-  nebo tichého přetečení do jiného měsíce. Cílová URL je natvrdo `/` (dashboard).
+- **Text notifikace** (`NotificationMessage::fromReminder()`) — `Due` „Splatnost dnes" s tělem
+  jen **název služby**, `Sliding` „Zaplaťte do konce měsíce" s tělem „název · do {datum}" z
+  `Reminder::$dueDate` (zamrzlý snapshot, nikdy přepočtený). Žádná varianta těla neobsahuje
+  částku (viz rozhodnutí uživatele níže). Datum parsuje `App\Support\DueDateCalculator::parse()`
+  (`createFromFormat('!Y-m-d', ...)` + `getLastErrors()`) — prázdný/přetékající den
+  (`2026-02-30`) vyhodí výjimku místo tichého „teď" nebo tichého přetečení do jiného měsíce.
+  Cílová URL je natvrdo `/` (dashboard).
+- **Rozhodnutí uživatele: obsah notifikace je záměrně bez částky.** Notifikace se zobrazuje na
+  zamčené obrazovce, mimo ochranu hesla appky — kdokoli má fyzický přístup k zařízení, vidí text
+  bez odemčení. `Reminder::$amount` zůstává (plánovač ho dopočítává jako ground truth, je to
+  doménová informace), jen `NotificationMessage` ho už nečte a do payloadu neteče. Ať to příště
+  nikdo „nevylepší" přidáním částky zpátky do těla.
+- **Rozhodnutí uživatele: odhlášení notifikace nevypíná, hromadné odvolání neexistuje.**
+  Uživatel byl výslovně dotázán na obě ochrany a obě odmítl — push odběr je čistě prohlížečová
+  registrace nezávislá na Nette session, takže odhlášení z appky na daném zařízení notifikace
+  nijak nezastaví, a appka neumí odvolat všechny odběry naráz. Prakticky: na půjčeném/sdíleném
+  zařízení notifikace chodí dál i po odhlášení a nejdou z něj vypnout bez přihlášení; kdo získá
+  cizí relaci, má tím read-only kanál na názvy služeb (ne částky, viz výše), který přežije
+  i změnu hesla. Ruční pojistka: rotace VAPID páru (zneplatní všechny odběry najednou, viz výše)
+  nebo smazání řádků přímo v `push_subscription`.
 - **`sendReminder(Reminder): SendResult`** — `delivered`/`failed`/`expiredEndpoints` (404/410)
   rozlišuje světy, které by prázdné pole/nula splynuly: vše doručeno, nula odběrů
   (`SendResult::nothingToSend()`), selhání celého pokusu (`SendResult::attemptFailed()` — vždy

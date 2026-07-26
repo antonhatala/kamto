@@ -114,8 +114,9 @@ tests/      nette/tester
   i textový/ikonový, ne pouze barevný (přístupnost). „Po splatnosti" = `red-*` tokeny střídmě
   (tinted řádek `bg-red-50/60` + `border-red-200`), nulový zbytek k zaplacení = `emerald-600`.
 - **Dialog úpravy částky:** nativní `<dialog>` + `showModal()` (Esc a focus-trap řeší prohlížeč).
-  POZOR: Tailwind Preflight nuluje margin všech prvků → `src/css/app.css` vrací `dialog { margin: auto }`
-  (jinak se modál lepí do levého horního rohu); centrování hlídá e2e assert v `60-dashboard.spec.js`.
+  POZOR: Tailwind Preflight nuluje margin všech prvků → `src/css/app.css` vrací
+  `dialog, [popover] { margin: auto }` (jinak se modál i panel notifikací lepí do levého horního
+  rohu); centrování hlídá e2e assert v `60-dashboard.spec.js`.
   Minimální vanilla JS (delegovaný listener na `data-dialog-open`/`data-dialog-close`, žádná
   knihovna); po chybě validace se dialog znovu otevře přes `data-reopen`. Bez JS zůstává
   formulář odeslatelný (dialog je součást stránky).
@@ -123,8 +124,9 @@ tests/      nette/tester
   v `@layout`), **žádný inline `<script>`** v šablonách → produkce snese CSP `script-src 'self'`
   (jediný inline script je Tracy debug bar, který v produkci běží vypnutý). Obsah app.js: dialog
   úpravy částky, anti-dvojklik (po 1. submitu blokuje další; disable tlačítka až přes `setTimeout 0`,
-  ať name/value stisknutého tlačítka dorazí na server), registrace service workeru. Inline
-  `style="background-color:#hex"` u kategorií/heatmapy je OK (style-src, ne script-src).
+  ať name/value stisknutého tlačítka dorazí na server), registrace service workeru a
+  `initPushToggle()` (panel notifikací — veřejný VAPID klíč přes `data-` atribut, nikdy inline).
+  Inline `style="background-color:#hex"` u kategorií/heatmapy je OK (style-src, ne script-src).
 - **CSP (Fáze 5, fail-closed od Fáze 6):** hlavička `Content-Security-Policy` je v `config/config.neon`
   (`http.headers`) a je **produkční** — `script-src 'self'` (žádný inline JS), `style-src 'unsafe-inline'`
   (kvůli inline hex u kategorií/heatmapy), `img-src data:`, `object-src 'none'`. V dev režimu ji vypíná

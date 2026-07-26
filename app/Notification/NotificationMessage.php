@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Notification;
 
 use App\Support\DueDateCalculator;
-use App\Support\Money;
 use JsonException;
 
 final class NotificationMessage
@@ -21,17 +20,15 @@ final class NotificationMessage
 
 	public static function fromReminder(Reminder $reminder): self
 	{
-		$amount = Money::formatCzk($reminder->amount);
-
 		return match ($reminder->kind) {
 			ReminderKind::Due => new self(
 				'Splatnost dnes',
-				sprintf('%s · %s', $reminder->serviceName, $amount),
+				$reminder->serviceName,
 				self::TargetUrl,
 			),
 			ReminderKind::Sliding => new self(
 				'Zaplaťte do konce měsíce',
-				sprintf('%s · %s · do %s', $reminder->serviceName, $amount, self::formatDueDate($reminder->dueDate)),
+				sprintf('%s · do %s', $reminder->serviceName, self::formatDueDate($reminder->dueDate)),
 				self::TargetUrl,
 			),
 		};
