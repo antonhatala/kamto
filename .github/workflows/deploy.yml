@@ -29,6 +29,8 @@ jobs:
         run: composer audit --locked
       - name: Test (PHPStan + Tester)
         run: composer test
+      - name: Shellcheck
+        run: shellcheck docker/*.sh
 
   deploy:
     needs: test

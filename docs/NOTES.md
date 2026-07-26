@@ -137,8 +137,8 @@ skutečně odešle, další běh po úspěchu už sendera nevolá).
   `dispatch()`) — `VapidNotConfiguredException` z `createWebPush()` propadá ze
   `sendReminder()` ven nezachycená, takže bez vlastního obalu by jedna špatně nakonfigurovaná
   upomínka shodila celou dávku. Do logu jde jen `$e->getMessage()`, nikdy objekt výjimky (viz
-  sekce Tracy výše — tohle pravidlo teď chrání i log stream, který `devops` taví do konzole
-  Bunny, ne jen soubory na volume).
+  sekce Tracy výše — tohle pravidlo teď chrání i log stream, který se taví do konzole Bunny,
+  ne jen soubory na volume).
 - **Žádné zdvojené logování.** `WebPushSender` už každé odmítnutí/selhání jednotlivého odběru
   loguje sám. `NotificationDispatcher` pro `notDelivered`/`noSubscribers` větve nic dalšího
   neloguje — jen počítá. Loguje jen vlastní `catch (Throwable)` a souhrnnou zprávu o
@@ -177,9 +177,9 @@ skutečně odešle, další běh po úspěchu už sendera nevolá).
   duplicitním odesláním). Cesta zámku se odvozuje od cesty k databázi místo natvrdo
   `var/notify.lock` — logicky patří k té databázi, kterou hlídá, a `NotifyCliTest.phpt` tak
   dostává izolovaný zámek zdarma spolu s izolovanou testovací DB (`DATABASE_PATH`), bez
-  vlastního přepínače. Bez zámku naměřeno přímo (`security`/`qa`): N souběžných běhů = N
-  reálných pushů (5 souběžných se 5 upomínkami → 30 pushů místo 5; 12 souběžných dá 1 dispatch
-  a 11 přeskočení se zámkem), okno je **celá doba dávky** (síťové timeouty), ne pár vteřin.
+  vlastního přepínače. Bez zámku: N souběžných běhů = N reálných pushů (5 souběžných se
+  5 upomínkami → 30 pushů místo 5; 12 souběžných dá 1 dispatch a 11 přeskočení se zámkem),
+  okno je **celá doba dávky** (síťové timeouty), ne pár vteřin.
   Obsazený zámek (`!flock(...)`) → `exit 0` (souběh není selhání) + jeden `ILogger::INFO`
   řádek. **Neotevřitelný soubor zámku (`fopen()` vrátí `false` — cizí vlastník, read-only
   volume, plný disk) je jiná věc než souběh** a nesmí se s ním plést: dřív obě větve sdílely
@@ -206,9 +206,6 @@ skutečně odešle, další běh po úspěchu už sendera nevolá).
   deleguje na `\LibSQL::execute()` — až přibude reálná extension, ověřit stejnou sémantiku,
   jinak by `markSent()` hlásilo `true` i při no-op konfliktu a notifikace by chodily
   opakovaně.
-- **Inc 5 přidá druhý dlouho žijící proces nad stejným SQLite souborem** (plánovací smyčka
-  vedle php-fpm). `PdoSqliteDb` nemá WAL ani `busy_timeout` (PDO default ~60 s, kontence
-  technicky projde, ale „database is locked" přestává být čistě teoretické). Neřešeno v Inc 4.
 
 ## Web Push (`WebPushSender`, VAPID) — Inc 3
 
@@ -223,7 +220,7 @@ skutečně odešle, další běh po úspěchu už sendera nevolá).
   (redirect limit 20, timeout 60 s, bez horní meze na celkovou dobu, žádný private-network
   guard) — POST vracející `3xx` by zasáhl libovolnou interní adresu a spojení by šlo držet
   otevřené donekonečna. `NoPrivateNetworkHttpClient` (vyžaduje navíc `symfony/http-foundation`
-  kvůli `IpUtils` — **nevyhazovat kvůli velikosti**, `security` prověřil 23 způsobů obcházení
+  kvůli `IpUtils` — **nevyhazovat kvůli velikosti**, existuje přes 20 způsobů obcházení
   guardu — IPv4-mapped IPv6, oktalové/decimální IP zápisy, `[::1]`, cloud metadata
   `169.254.169.254`, userinfo triky, DNS rebinding — a vlastní filtr by je musel replikovat
   bez pokrytí v testech). Mechanismus: `dnsResolve()`+`ipCheck()` PŘED požadavkem na cílový
@@ -328,9 +325,9 @@ skutečně odešle, další běh po úspěchu už sendera nevolá).
   `bin/notify.php`/`bin/migrate.php` container-building krok leží uvnitř `try/catch` (viz
   výše) — ne proto, že by `keysToHide` samo o sobě stačilo.
 - **Pravidlo „logovat jen `$e->getMessage()`" chrání i externí log stream, ne jen soubory na
-  volume.** Od chvíle, kdy `devops` taví `log/*.log` do konzole Bunny (`supervisord`
-  `tail -F`), by „vylepšení" odesílací cesty na `Debugger::log($e)`/logování celé výjimky
-  posílalo argumenty rámců přímo do hostovaného log streamu, ne jen do souboru na disku.
+  volume.** Od chvíle, kdy `log/*.log` taví do konzole Bunny (`supervisord` `tail -F`), by
+  „vylepšení" odesílací cesty na `Debugger::log($e)`/logování celé výjimky posílalo argumenty
+  rámců přímo do hostovaného log streamu, ne jen do souboru na disku.
   Ověřeno: `exception.log` (co se taví) nese jen třídu, zprávu a `file:line`; citlivý dump
   žije výhradně v `.md`/`.html` souborech, které se netaví — dokud se drží pravidlo výše.
 
@@ -472,16 +469,79 @@ skutečně odešle, další běh po úspěchu už sendera nevolá).
   selhalo`) se v `docker logs` objeví **jen pokud proces spustí supervisord** (jako
   `[program:]` se `stdout_logfile=/dev/stdout`, stejný vzor jako `nginx`/`php-fpm`/`app-log`)
   — `docker exec ... php bin/notify.php` (ruční ladicí spuštění) jde jen do stdout toho
-  `exec`u, ne do hlavního PID 1 procesu, takže `docker logs` ho **nezachytí** (ověřeno).
-  **Pro Inc 5 plánovač:** ať smyčka, která volá `bin/notify.php` periodicky, běží jako
-  vlastní `[program:]` blok v `docker/supervisord.conf` (ne cron, ne samostatný `docker exec`
-  zvenčí) — jen tak jeho stdout (souhrn + navrhovaný denní heartbeat exit kódu, i při úspěchu)
-  skončí ve stejném `docker logs` proudu jako tailované Tracy chyby z `app-log`. Obojí
-  dohromady dá jeden konzistentní obrázek v Bunny konzoli; rozjetí do dvou různých kanálů
-  (např. cron zapisující jinam) by ten obrázek roztříštilo. Duplikovat souhrn/chyby ručně na
-  STDOUT/STDERR přímo v `bin/notify.php` (alternativa k tailování Tracy logu) proto **není
-  potřeba** — `app-log` pokrývá chybovou část beze změny `bin/`, a supervisord vzor pokryje
-  souhrnnou část, jakmile Inc 5 přidá plánovač jako `[program:]`.
+  `exec`u, ne do hlavního PID 1 procesu, takže `docker logs` ho **nezachytí** (ověřeno). Proto
+  plánovač (`notify-scheduler`, viz níže) běží jako vlastní `[program:]`, ne jako `docker exec`
+  zvenčí ani cron — jen tak jeho výstup skončí ve stejném `docker logs` proudu jako tailované
+  Tracy chyby z `app-log`.
+- **Inc 5: `docker/notify-scheduler.sh` jako `[program:notify-scheduler]`** — vlastní blokující
+  smyčka pod supervisordem, ne cron: cron by potřeboval vlastního démona navíc přes
+  supervisord a spouštěl by joby s vydrhnutým prostředím, zatímco appka bere konfiguraci
+  (`APP_PASSWORD_HASH`/`DATABASE_*`/`VAPID_*`) přes `getenv()`, které supervisord dětem
+  dědí beze změny.
+- **Invariant: cíl dalšího běhu se před použitím ověřuje formátem i tím, že leží striktně
+  v budoucnu** (`next_run_epoch()`/čekací smyčka: `is_epoch()` — neprázdné, jen číslice,
+  délka ≤ 10 — na každém `now`/`candidate`, plus `[ "$candidate" -gt "$now" ] || return 1`
+  před návratem z `next_run_epoch()`). Jakýkoli jiný výsledek je hlasitý `exit 1`, bez ohledu
+  na to, jakým konkrétním tvarem `date` zrovna lže — prázdný výstup, nečíselný, záporný,
+  přetékající, nebo i syntakticky platný, ale malý/minulý epoch. Bez týhle kontroly vede
+  kterýkoli z těch tvarů na neomezeně rychlé opakování `bin/notify.php` (stovky až tisíce
+  běhů za pár sekund) — a protože claim (`markSent()`) vzniká až po doručení (viz Dispatch
+  výše), jde o neomezené opakování **reálných pushů**, ne jen o zahlcený log. Konkrétní
+  podvržené tvary `date` jsou důkaz funkčnosti (testováno ručně, ne v CI), invariant samotný
+  je pravidlo.
+- `timeout -k 30 --foreground 300 php bin/notify.php`: `--foreground` je nutné, protože GNU
+  `timeout` bez něj dá příkazu **vlastní** skupinu procesů (kvůli svému kill-after) odlišnou
+  od skupiny bashe — `killpg()` ze `stopasgroup`/`killasgroup` by ji minul a `timeout`/`php`
+  by po `supervisorctl restart`/`docker stop` běžely dál mimo dohled supervisordu. `-k 30`
+  navíc pošle `SIGKILL`, kdyby `php` na `SIGTERM` nereagoval. Hlavní limit 300 s pokrývá
+  ~20 nedoručených odeslání (`WebPushSender` má `max_duration` 15 s na odběr); dávka useknutá
+  timeoutem o nezpracované upomínky přijde natrvalo (žádný catch-up, stejně jako vynechaný
+  běh). Exit kód `124` se v logu jmenovitě vysvětluje, jinak je nerozeznatelný od jiného
+  selhání.
+- **`trap … TERM INT`**: protože `killasgroup` posílá `SIGTERM` bashi/`timeout`/`php`
+  současně, bash nemá šanci nejdřív počkat na dítě a pak zalogovat exit kód — trap loguje
+  uzavírací zprávu a končí korektním kódem (`143`/`130`, ne `0`). Past: bash odkládá
+  zachycený signál, dokud neskončí popředový příkaz — čekání proto běží přes
+  `sleep … & wait $!` (vestavěný `wait` je na rozdíl od prostého čekání na popředový proces
+  přerušitelný okamžitě), jinak by zbloudilý signál doručený jen bashi (ne celé skupině)
+  proces nezabil, jen ho nechal viset, a trap by vystřelil až v naplánovaném čase — tedy
+  **nahradil** by plánovaný běh místo aby ho přerušil. Ověřeno end-to-end: signál minuty před
+  cílem vyvolá okamžitou reakci, `autorestart` spustí novou instanci, ta naplánuje **stejný**
+  cíl a `bin/notify.php` v něm doopravdy doběhne (den se nezahazuje). Skupinový kill zůstává
+  rychlý (`sleep` sdílí skupinu s bashem, žádný job control v neinteraktivním skriptu) —
+  `docker stop` uprostřed běhu skončí čistě za pár sekund, párový log řádek, žádné osiřelé
+  procesy.
+- **`startsecs=30`**: default `startsecs=1` nechá trvale rozbitý skript (exit v řádu
+  milisekund) příležitostně těsně přesáhnout 1 s, čímž se vynuluje `startretries` a
+  `autorestart=true` respawnuje donekonečna bez `FATAL`. Zvažovaná alternativa
+  `autorestart=unexpected` + `exitcodes=1` zamítnuta — zastavila by autorestart úplně, takže
+  i jednorázová přechodná chyba by plánovač natrvalo shodila bez šance na samoléčení.
+  `startsecs=30` dá persistentní chybě jasný konec (`FATAL` po `startretries` pokusech,
+  ověřeno ~11 s) a přechodné chybě šanci se sama spravit; normální provoz (běží hodiny/dny
+  mezi jednotlivými spuštěními) tím není dotčen.
+- **Časová zóna, dvě vrstvy**: `docker/php.ini` (`date.timezone`) platí jen pro PHP, kontejner
+  (Debian) běží v UTC. `Dockerfile` (`base` stage) nastavuje `ENV TZ=Europe/Prague` + symlink
+  `/etc/localtime`, skript navíc pinuje `export TZ=Europe/Prague` na prvním řádku — bez toho
+  by externí `TZ` override rozjel shell mimo PHP (jiný kalendářní den) a mohl poslat běh na
+  jiný den (upomínky za původní den nenávratně pryč, žádný catch-up). Přechod na letní/zimní
+  čas neujede — `date -d` se přepočítává ze zoneinfo databáze, ne jen z pevného offsetu.
+- **Past s distribucí:** smyčka závisí na **GNU** `date -d`/`timeout`/`bash` — na Alpine
+  (`busybox date`) by `-d "today 18:00"` selhalo jinou/chybějící syntaxí; díky invariantu
+  výše je to hlasité (`exit 1` + jasný log řádek), ne tiché. `php:8.5-fpm` je ale Debian,
+  netýká se dnes, jen budoucí změny base image. Kryto i `shellcheck docker/*.sh` v CI.
+- **Musí běžet jako `www-data`** (`user=www-data` + `environment=HOME="/var/www",
+  USER="www-data"` — `user=` dělá `setuid`, ale nenastavuje `HOME`/`USER`, jinak by skript
+  běžel s `HOME=/root`, mode 700, nepřístupný). Ostřejší důvod než zámek/DB zápisy: `temp/`
+  je Nette DI cache — plánovač běžící jako root by po redeployi vyhrál závod s prvním HTTP
+  požadavkem a rozbil by celý web, ne jen notifikace.
+- **WAL/`busy_timeout` v `PdoSqliteDb` zůstávají beze změny** — `NotificationDispatcher`
+  (a repozitáře pod ním) nikdy neobalují síťové volání na push službu do `Db::transaction()`;
+  `wasSent()`/`markSent()` jsou vlastní autocommitované SQL věty v řádu milisekund, ne
+  transakce trvající celou dávku. Kolizní okno mezi plánovací smyčkou a php-fpm je tak
+  milisekundy, ne desítky sekund síťového I/O — proti tomu je výchozí PDO busy timeout
+  (~60 s) bohatá rezerva. WAL by navíc přidal riziko (`-wal`/`-shm` potřebují mmap-friendly
+  filesystem, chování Bunny volume neověřené) bez jasného přínosu pro tenhle přístupový
+  vzor. Přehodnotit, pokud přibude operace se síťovým I/O uvnitř transakce.
 - Magic Containers tahají image jen z DockerHubu/GitHubu → GHCR (ne GitLab registry).
   Bunny action pinnutá na commit SHA.
 - Server blok `docker/nginx.prod.conf` držet v syncu s dev `docker/nginx.conf`.
@@ -524,8 +584,8 @@ skutečně odešle, další běh po úspěchu už sendera nevolá).
 - `php-http/discovery` (tranzitivní přes `minishlink/web-push`) je `type: composer-plugin` —
   dnes ho blokuje jen fail-closed default Composeru (`allow-plugins` v `composer.json` není
   nastavené). Explicitní `"config": {"allow-plugins": false}` by fail-closed stav odvázalo od
-  defaultu konkrétní verze Composeru — doporučeno, ale zatím **neaplikováno** (koordinace s
-  `backend-dev`, který `composer.json` mění souběžně). Funkčně na tom nic nezávisí: discovery
+  defaultu konkrétní verze Composeru — doporučeno, ale zatím **neaplikováno**. Funkčně na tom
+  nic nezávisí: discovery
   najde `symfony/http-client`/`nyholm/psr7` přes vestavěné `Common(Psr17)ClassesStrategy`
   (hardcoded seznam FQCN → balíček), ne přes dynamickou strategii generovanou tímto pluginem —
   ověřeno end-to-end (produkční image nastartuje, `WebPushSenderTest` prochází) i s pluginem

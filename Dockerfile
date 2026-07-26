@@ -13,6 +13,9 @@ RUN composer install --no-dev --optimize-autoloader --no-interaction --no-script
 
 FROM php:8.5-fpm AS base
 
+ENV TZ=Europe/Prague
+RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime
+
 RUN cp /usr/local/etc/php/php.ini-production /usr/local/etc/php/php.ini
 
 RUN docker-php-ext-install bcmath
@@ -50,7 +53,8 @@ COPY docker/nginx.prod.conf /etc/nginx/nginx.conf
 COPY docker/supervisord.conf /etc/supervisor/conf.d/kamto.conf
 COPY docker/php-fpm.prod.conf /usr/local/etc/php-fpm.d/zz-kamto.conf
 COPY docker/entrypoint.prod.sh /usr/local/bin/entrypoint.prod.sh
-RUN chmod +x /usr/local/bin/entrypoint.prod.sh
+COPY docker/notify-scheduler.sh /usr/local/bin/notify-scheduler.sh
+RUN chmod +x /usr/local/bin/entrypoint.prod.sh /usr/local/bin/notify-scheduler.sh
 
 COPY --chown=www-data:www-data . /var/www/html
 COPY --from=vendor --chown=www-data:www-data /app/vendor /var/www/html/vendor
