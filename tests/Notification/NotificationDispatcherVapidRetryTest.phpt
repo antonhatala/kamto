@@ -52,7 +52,7 @@ $rentId = $services->insert(['name' => 'Nájem', 'amount' => 1500000, 'period' =
 $internetId = $services->insert(['name' => 'Internet', 'amount' => 60000, 'period' => 'monthly', 'due_day' => 15]);
 $netflixId = $services->insert(['name' => 'Netflix', 'amount' => 24900, 'period' => 'monthly', 'due_day' => 15]);
 $subs = new PushSubscriptionRepository($db);
-$subs->save(['endpoint' => 'https://push.example.com/telefon', 'p256dh' => vapidKey(), 'auth' => vapidAuth()]);
+$subs->save(['endpoint' => 'https://fcm.googleapis.com/telefon', 'p256dh' => vapidKey(), 'auth' => vapidAuth()]);
 
 $brokenLogger = new FakeLogger();
 $brokenVapid = new WebPushSender($subs, new FakeLogger(), $clock, '', '', '', new FakeHttpClient([]));
@@ -89,7 +89,7 @@ $svc2->insert(['name' => 'Služba', 'amount' => 10000, 'period' => 'monthly', 'd
 $subs2 = new PushSubscriptionRepository($db2);
 $order = ['ok-201', 'gone-404', 'gone-410', 'err-500', 'rate-429', 'big-413', 'forb-403'];
 foreach ($order as $name) {
-	$subs2->save(['endpoint' => 'https://push.example.com/' . $name, 'p256dh' => vapidKey(), 'auth' => vapidAuth()]);
+	$subs2->save(['endpoint' => 'https://fcm.googleapis.com/' . $name, 'p256dh' => vapidKey(), 'auth' => vapidAuth()]);
 }
 $http2 = new FakeHttpClient([201, 404, 410, new Response(500), 429, 413, 403]);
 $sender2 = new WebPushSender($subs2, new FakeLogger(), $clock, $vapid['publicKey'], $vapid['privateKey'], 'mailto:a@b.cz', $http2);
@@ -100,11 +100,11 @@ Assert::same(0, $summary3->failed);
 Assert::same(6, $summary3->undeliveredSubscriptions, 'castecne selhani je videt v souhrnu, ne jen tise ztraceno');
 $left = array_column($subs2->findAll(), 'endpoint');
 Assert::same([
-	'https://push.example.com/ok-201',
-	'https://push.example.com/err-500',
-	'https://push.example.com/rate-429',
-	'https://push.example.com/big-413',
-	'https://push.example.com/forb-403',
+	'https://fcm.googleapis.com/ok-201',
+	'https://fcm.googleapis.com/err-500',
+	'https://fcm.googleapis.com/rate-429',
+	'https://fcm.googleapis.com/big-413',
+	'https://fcm.googleapis.com/forb-403',
 ], $left, '404/410 smazany, 500/429/413/403 zustaly');
 
 $db3 = TestDatabase::create();
@@ -112,7 +112,7 @@ $svc3 = new ServiceRepository($db3);
 $svc3->insert(['name' => 'A', 'amount' => 1, 'period' => 'monthly', 'due_day' => 15]);
 $svc3->insert(['name' => 'B', 'amount' => 2, 'period' => 'monthly', 'due_day' => 15]);
 $subs3 = new PushSubscriptionRepository($db3);
-$subs3->save(['endpoint' => 'https://push.example.com/dead', 'p256dh' => vapidKey(), 'auth' => vapidAuth()]);
+$subs3->save(['endpoint' => 'https://fcm.googleapis.com/dead', 'p256dh' => vapidKey(), 'auth' => vapidAuth()]);
 $http3 = new FakeHttpClient([410]);
 $logger3 = new FakeLogger();
 $sender3 = new WebPushSender($subs3, $logger3, $clock, $vapid['publicKey'], $vapid['privateKey'], 'mailto:a@b.cz', $http3);
@@ -140,7 +140,7 @@ $db4->execute(
 	[$slidingId, 2026, 7, '2026-07-31', 5000, date(DATE_ATOM)],
 );
 $subs4 = new PushSubscriptionRepository($db4);
-$subs4->save(['endpoint' => 'https://push.example.com/x', 'p256dh' => vapidKey(), 'auth' => vapidAuth()]);
+$subs4->save(['endpoint' => 'https://fcm.googleapis.com/x', 'p256dh' => vapidKey(), 'auth' => vapidAuth()]);
 
 $slidingClock = new FakeClock(new DateTimeImmutable('2026-07-28T08:00:00', new DateTimeZone('Europe/Prague')));
 $http4 = new FakeHttpClient([201]);

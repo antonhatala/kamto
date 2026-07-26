@@ -34,4 +34,28 @@ final class PushSubscriptionRepository
 	{
 		$this->db->execute('DELETE FROM push_subscription WHERE endpoint = ?', [$endpoint]);
 	}
+
+	public function exists(string $endpoint): bool
+	{
+		return $this->db->fetchField('SELECT 1 FROM push_subscription WHERE endpoint = ?', [$endpoint]) !== null;
+	}
+
+	public function count(): int
+	{
+		return (int) $this->db->fetchField('SELECT COUNT(*) FROM push_subscription');
+	}
+
+	public function deleteOldest(int $count): void
+	{
+		if ($count <= 0) {
+			return;
+		}
+
+		$this->db->execute(
+			'DELETE FROM push_subscription WHERE id IN (
+				SELECT id FROM push_subscription ORDER BY id ASC LIMIT ?
+			)',
+			[$count],
+		);
+	}
 }

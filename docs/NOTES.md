@@ -288,6 +288,81 @@ skutečně odešle, další běh po úspěchu už sendera nevolá).
   křivka). SSRF hardening je ověřený ručně na živé síti (viz PR), ne v testech (žádná síť
   v testech).
 
+## Odběry (`PushSubscriptionPresenter`, subscribe/unsubscribe) — Inc 6
+
+- **CSRF řeší stejný mechanismus jako zbytek appky — automatická same-origin ochrana Nette pro
+  `handle*` metody** (viz sekce Nette/presentery níže), teď jen explicitně vypsaná
+  `#[Requires(methods: 'POST', sameOrigin: true)]` kvůli čitelnosti. Vlastní cookie-based
+  double-submit token byl v review zamítnut a smazán — byl by to druhý, slabší mechanismus
+  vedle toho, co appka už dělá (naivní bez vazby na session, a service worker bez `document` by
+  stejně httpOnly cookie nepřečetl, takže `pushsubscriptionchange` z Inc 7 by re-subscribe
+  odmítal). `detectedCsrf()` přepsán na čisté `403` — výchozí Nette chování je self-redirect,
+  nevhodné pro fetch klienta.
+- **Nepřihlášený POST vrací 401**, ne dědičný redirect na `Sign:in` (`rejectUnauthenticated()`
+  override) — fetch s výchozím `redirect: 'follow'` by přesměrování na login vyhodnotil jako
+  `status 200`/`response.ok === true`. Kontrakt pro Inc 7 frontend: úspěch je **jen**
+  `status === 204`, nikdy `response.ok`. `rejectUnauthenticated()` (v `SecuredPresenter` i
+  v přepisu zde) má návratový typ `never` — override, který by přestal `redirect()`/`error()`
+  volat a request by tiše propustil dál do signálu, shodí PHPStan (`return.never`,
+  neignorovatelné), ne až provoz.
+- **Past: metoda nesmí začínat na `handle`, pokud není skutečný signál.** Nette validuje při
+  kompilaci DI kontejneru (tedy i `bin/migrate.php`/`bin/notify.php`), že každá `handle*` metoda
+  je public — čistě podle jména, bez ohledu na záměr. `protected function
+  handleUnauthenticated()` shodilo celou appku; přejmenováno na `rejectUnauthenticated()`.
+- Parametry signálu (`handlePay` apod.) Nette plní z path/query, ne z POST těla —
+  `handleSubscribe()`/`handleUnsubscribe()` proto nemají metodové parametry a čtou
+  `endpoint`/`p256dh`/`auth` přes `getHttpRequest()->getPost($key)` (i bezpečnostně lepší,
+  nekončí v URL/access logu). Inc 7 JS je posílá jako tělo POST (`FormData`/`URLSearchParams`).
+- **Validace při zápisu** (`PushSubscriptionValidator`, sdílená i s `WebPushSender`em — stejná
+  allowlist brání i řádku vloženému mimo registrátor, např. přes Adminer): `https`, allowlist
+  hostů (`fcm.googleapis.com`, `updates.push.services.mozilla.com`, přípony
+  `.push.apple.com`/`.notify.windows.com`), bez `user:pass@`, bez portu mimo 443, bez řídicích
+  znaků, limit 2048 znaků, odmítá IP literály. Klíče: base64url abeceda `[A-Za-z0-9_-]` s
+  volitelným paddingem `={0,2}` (**padding musí projít** — `p256dh` (65 B) i `auth` (16 B)
+  vychází nezarovnané na 3 B, takže paddovaná podoba má vždy 1–2 `=`, a ruční JS převod
+  `btoa(...).replace(/\+/g,'-').replace(/\//g,'_')`, kterým se v Inc 7 skoro jistě sáhne po
+  `PushSubscription.toJSON()`, padding nechává — odmítat ho by tiše zabilo každý reálný
+  subscribe), kotva **`\z`, ne `$`** (past: PCRE `$` matchuje i těsně před koncovým `\n`, takže
+  `$` by klíč s koncovým newline propustil). Dekódovaná délka 65/16 B, `p256dh` navíc musí mít
+  prefix `0x04` (nekomprimovaný EC bod, RFC 8291). **`isValidKeyPair()` je jen syntaktická
+  kontrola** (abeceda, délka, prefix) — neověřuje, že bod skutečně leží na křivce P-256; klíč
+  `0x04` + 64 náhodných bajtů projde zápisem a spadne až u `WebPush::sendOneNotification()`.
+  Přijatelné: jde o jeden konkrétní odběr, selhání je hlasité (ERROR log) a neblokuje ostatní.
+- **Úklid po selhání validace se štěpí podle příčiny — a je to záměr, ne nedodělek:**
+  neplatný **klíč** (špatná délka, chybný prefix, nevalidní base64) jde do stejného
+  `expiredEndpoints` jako 404/410 od push služby a `NotificationDispatcher` ho smaže —
+  kryptografický klíč se sám neopraví, takže řádek nemůže nikdy začít fungovat a jeho ponechání
+  by jen generovalo ERROR log a žralo slot ve stropu deseti napořád. Neplatný **endpoint**
+  (mimo allowlist hostů) se **nemaže**, jen loguje — chyba může být na naší straně (zastaralý
+  seznam hostů, push služba přidala/změnila doménu), a smazáním bychom uživateli vzali funkční
+  odběr bez možnosti nápravy z UI (Inc 7 umí odhlásit jen vlastní endpoint, ne obnovit smazaný
+  cizí). Nerozlišovat tohle při budoucí úpravě `WebPushSender::sendReminder()` — kryto
+  `WebPushSenderTest.phpt` (`bad-ec-point`/`too-short-key`/`whitespace-auth` v
+  `expiredEndpoints`, `evil.example.com` endpoint mimo allowlist v samostatném testu ne).
+- **Strop `PushSubscriptionRegistrar::MaxSubscriptions = 10` bez `Db::transaction()`** — měkký
+  limit, ne bezpečnostní hranice (single-user appka). `deleteOldest()` řadí `ORDER BY id` (ne
+  `created_at`, což je text s offsetem časové zóny — přes DST/obnovenou zálohu s daty v
+  budoucnu by lexikografické řazení neodpovídalo chronologickému a smazal by se čerstvě vložený
+  řádek místo nejstaršího). Nový řádek má nejvyšší `id`, nikdy se neuklidí sám sebe.
+- Odpověď úspěchu je `204` bez těla (`respondNoContent()`), žádná cesta s `sendJson`/obsahem DB.
+- Veřejný VAPID klíč do šablony přes samostatnou `App\Notification\VapidPublicKey`
+  (`%vapid.publicKey%`), nikdy `%vapid%` (nese i privátní klíč) — stejně bezpečné by bylo i
+  `%vapid.publicKey%` napřímo v konstruktoru prezenteru; `VapidPublicKey` je navíc jediná cesta,
+  jak hodnotu dostat přes `#[Inject]` (skalár se přes property injection injektovat nedá) do
+  společného `SecuredPresenter` bez zásahu do konstruktorů všech potomků, a odtud přes
+  `beforeRender()` (ne `startup()`, ten běží i pro signály/redirecty bez renderu) do šablony
+  každé přihlášené stránky.
+- Nette presenter → URL je kebab-case: `PushSubscriptionPresenter` je na `/push-subscription/`,
+  ne `/PushSubscription/` — relevantní jen při ručním skládání URL (curl, e2e), `{link}` v
+  Latte to řeší samo.
+- Testováno bez prohlížeče: `PushSubscriptionValidatorTest`/`PushSubscriptionRegistrarTest`
+  (validace, idempotence, strop+úklid), `PushSubscriptionRepositoryTest` (`exists()`/`count()`/
+  `deleteOldest()` přímo), `PushSubscriptionHandlersTest` (`injectPrimary()` + přímé volání
+  handlerů mimo `run()`), `PushSubscriptionPresenterTest` (reflexe guardů). Přes `curl` proti
+  dev stacku ověřeno: nepřihlášený POST → 401, validní POST → `204` s prázdným tělem (0 B,
+  žádná `Content-Length` u samotné 204 odpovědi). Plný prohlížečový flow
+  (`pushManager.subscribe()`, service worker) je Inc 7 + e2e.
+
 ## Tracy debug bar — únik tajností (bezpečnostně citlivé, dev mode)
 
 - **`Debugger::$keysToHide` samo o sobě nestačí** — platí jen pro `Debugger::dump()`/`barDump()`.

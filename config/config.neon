@@ -68,8 +68,10 @@ services:
 	- App\Payment\PaymentService
 	- App\Notification\NotificationPlanner
 	- App\Notification\NotificationDispatcher
+	- App\Notification\PushSubscriptionRegistrar
 	webPushSender: App\Notification\WebPushSender(
 		vapidPublicKey: %vapid.publicKey%
 		vapidPrivateKey: %vapid.privateKey%
 		vapidSubject: %vapid.subject%
 	)
+	vapidPublicKey: App\Notification\VapidPublicKey(%vapid.publicKey%)

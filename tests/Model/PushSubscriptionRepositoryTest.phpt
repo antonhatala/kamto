@@ -55,3 +55,32 @@ Assert::same('https://push.example.com/xyz', $remaining[0]['endpoint']);
 
 $repo->deleteByEndpoint('https://push.example.com/does-not-exist');
 Assert::count(1, $repo->findAll());
+
+Assert::true($repo->exists('https://push.example.com/xyz'));
+Assert::false($repo->exists('https://push.example.com/does-not-exist'));
+Assert::same(1, $repo->count());
+
+$freshRepo = new PushSubscriptionRepository(TestDatabase::create());
+Assert::same(0, $freshRepo->count());
+
+$freshRepo->save(['endpoint' => 'https://push.example.com/1', 'p256dh' => 'key-1', 'auth' => 'auth-1']);
+$freshRepo->save(['endpoint' => 'https://push.example.com/2', 'p256dh' => 'key-2', 'auth' => 'auth-2']);
+$freshRepo->save(['endpoint' => 'https://push.example.com/3', 'p256dh' => 'key-3', 'auth' => 'auth-3']);
+$freshRepo->save(['endpoint' => 'https://push.example.com/4', 'p256dh' => 'key-4', 'auth' => 'auth-4']);
+Assert::same(4, $freshRepo->count());
+
+$freshRepo->deleteOldest(0);
+Assert::same(4, $freshRepo->count(), 'deleteOldest(0) je no-op');
+
+$freshRepo->deleteOldest(-1);
+Assert::same(4, $freshRepo->count(), 'záporné n je no-op, ne chyba');
+
+$freshRepo->deleteOldest(2);
+Assert::same(2, $freshRepo->count());
+Assert::false($freshRepo->exists('https://push.example.com/1'), 'nejstarší (nejnižší id) je pryč');
+Assert::false($freshRepo->exists('https://push.example.com/2'), 'druhý nejstarší je pryč');
+Assert::true($freshRepo->exists('https://push.example.com/3'), 'novější zůstávají');
+Assert::true($freshRepo->exists('https://push.example.com/4'), 'nejnovější zůstává');
+
+$freshRepo->deleteOldest(10);
+Assert::same(0, $freshRepo->count(), 'požadavek na víc řádků, než tabulka má, smaže vše bez chyby');

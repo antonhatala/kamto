@@ -7,9 +7,7 @@ namespace App\Notification;
 use App\Model\PushSubscriptionRepository;
 use App\Support\Clock;
 use App\Support\DueDateCalculator;
-use Base64Url\Base64Url;
 use ErrorException;
-use InvalidArgumentException;
 use Minishlink\WebPush\Encryption;
 use Minishlink\WebPush\Subscription;
 use Minishlink\WebPush\VAPID;
@@ -26,8 +24,6 @@ final class WebPushSender implements NotificationSender
 {
 	private const int OneDaySeconds = 86400;
 	private const int LogExcerptLength = 200;
-	private const int P256dhLength = 65;
-	private const int AuthSecretLength = 16;
 
 	/** @var array{max_redirects: int, timeout: int, max_duration: int} */
 	private const array HttpClientOptions = [
@@ -100,14 +96,24 @@ final class WebPushSender implements NotificationSender
 			$auth = (string) $row['auth'];
 			$label = self::describeSubscription($row);
 
-			if (
-				!str_starts_with($endpoint, 'https://')
-				|| !self::hasDecodedLength($p256dh, self::P256dhLength)
-				|| !self::hasDecodedLength($auth, self::AuthSecretLength)
-			) {
+			if (!PushSubscriptionValidator::isValidEndpoint($endpoint)) {
 				$failed++;
 				$this->logger->log(
-					sprintf('Odběr %s má neplatný endpoint nebo šifrovací klíč, přeskočeno.', $label),
+					sprintf(
+						'Odběr %s má endpoint mimo allowlist push služeb, přeskočeno (odběr se neuklízí — může jít o zastaralý seznam hostů, ne o neplatný odběr).',
+						$label,
+					),
+					ILogger::ERROR,
+				);
+
+				continue;
+			}
+
+			if (!PushSubscriptionValidator::isValidKeyPair($p256dh, $auth)) {
+				$failed++;
+				$expiredEndpoints[] = $endpoint;
+				$this->logger->log(
+					sprintf('Odběr %s má neplatný šifrovací klíč, uklizen.', $label),
 					ILogger::ERROR,
 				);
 
@@ -186,15 +192,6 @@ final class WebPushSender implements NotificationSender
 		$needles = $token === '' ? [$endpoint] : [$endpoint, $token];
 
 		return str_ireplace($needles, $label, $message);
-	}
-
-	private static function hasDecodedLength(string $value, int $expectedBytes): bool
-	{
-		try {
-			return strlen(Base64Url::decode($value)) === $expectedBytes;
-		} catch (InvalidArgumentException) {
-			return false;
-		}
 	}
 
 	private function ttlSeconds(Reminder $reminder): int
