@@ -46,9 +46,46 @@
 					>Kategorie</a>
 				</div>
 			</nav>
-			<form method="post" action="{link Sign:out}" class="order-2 ml-auto sm:order-3">
-				<button type="submit" class="btn-ghost">Odhlásit se</button>
-			</form>
+			<div class="order-2 ml-auto flex items-center gap-1 sm:order-3">
+				<button type="button"
+					id="push-toggle"
+					popovertarget="push-panel"
+					class="btn-icon relative"
+					data-vapid-public-key="{$vapidPublicKey}"
+					aria-label="Notifikace"
+					hidden
+				>
+					<svg aria-hidden="true" viewBox="0 0 20 20" class="h-5 w-5" fill="currentColor">
+						<path fill-rule="evenodd" clip-rule="evenodd" d="M10 2a6 6 0 0 0-6 6c0 3.093-.777 5.155-1.822 6.5A1 1 0 0 0 3 16.5h14a1 1 0 0 0 .822-1.5C16.777 13.155 16 11.093 16 8a6 6 0 0 0-6-6ZM8.5 17.5a1.5 1.5 0 0 0 3 0h-3Z" />
+					</svg>
+					<svg data-push-icon-off hidden aria-hidden="true" viewBox="0 0 20 20" class="pointer-events-none absolute inset-0 m-auto h-5 w-5">
+						<line x1="3" y1="3" x2="17" y2="17" stroke="white" stroke-width="4" stroke-linecap="round" />
+						<line x1="3" y1="3" x2="17" y2="17" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />
+					</svg>
+					<span data-push-icon-dot hidden aria-hidden="true" class="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent-600"></span>
+				</button>
+				<div id="push-panel"
+					popover
+					role="dialog"
+					aria-labelledby="push-panel-heading"
+					class="w-80 max-w-[calc(100vw-2rem)] space-y-3 rounded-2xl border border-stone-200 bg-white p-5 text-left shadow-xl"
+				>
+					<div class="flex items-center justify-between gap-2">
+						<h2 id="push-panel-heading" class="text-sm font-semibold text-stone-900">Notifikace</h2>
+						<button type="button" popovertarget="push-panel" popovertargetaction="hide" class="btn-icon" aria-label="Zavřít">
+							<svg aria-hidden="true" viewBox="0 0 20 20" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
+								<path d="M5 5l10 10M15 5L5 15" />
+							</svg>
+						</button>
+					</div>
+					<p data-push-status aria-live="polite" class="text-sm text-stone-600"></p>
+					<p data-push-hint hidden class="text-sm text-stone-500"></p>
+					<button type="button" data-push-action hidden class="btn-primary w-full justify-center"></button>
+				</div>
+				<form method="post" action="{link Sign:out}">
+					<button type="submit" class="btn-ghost">Odhlásit se</button>
+				</form>
+			</div>
 		</div>
 	</header>
 

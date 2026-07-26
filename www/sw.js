@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'kamto-static-v6';
+const CACHE_VERSION = 'kamto-static-v7';
 
 const CORE_ASSETS = ['/css/app.css', '/js/app.js', '/manifest.json', '/offline.html'];
 
@@ -66,4 +66,71 @@ self.addEventListener('fetch', (event) => {
 			return response;
 		})());
 	}
+});
+
+self.addEventListener('push', (event) => {
+	let title = 'Kamto';
+	let body = 'Máte novou upomínku na platbu.';
+
+	if (event.data) {
+		try {
+			const payload = event.data.json();
+			if (typeof payload.title === 'string') {
+				title = payload.title;
+			}
+			if (typeof payload.body === 'string') {
+				body = payload.body;
+			}
+		} catch {
+		}
+	}
+
+	event.waitUntil(
+		self.registration.showNotification(title, {
+			body,
+			icon: '/icons/icon-192.png',
+			badge: '/icons/icon-192.png',
+		}),
+	);
+});
+
+self.addEventListener('notificationclick', (event) => {
+	event.notification.close();
+
+	event.waitUntil((async () => {
+		const [client] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+
+		if (client) {
+			return client.focus().catch(() => {});
+		}
+
+		return self.clients.openWindow('/');
+	})());
+});
+
+self.addEventListener('pushsubscriptionchange', (event) => {
+	event.waitUntil((async () => {
+		if (!event.oldSubscription) {
+			return;
+		}
+
+		const oldEndpoint = event.oldSubscription.endpoint;
+		const subscription = event.newSubscription
+			?? await self.registration.pushManager.subscribe(event.oldSubscription.options);
+		const json = subscription.toJSON();
+
+		const subscribeBody = new URLSearchParams();
+		subscribeBody.set('endpoint', json.endpoint);
+		subscribeBody.set('p256dh', json.keys.p256dh);
+		subscribeBody.set('auth', json.keys.auth);
+		const response = await fetch('/push-subscription/?do=subscribe', { method: 'POST', body: subscribeBody });
+
+		if (response.status !== 204 || oldEndpoint === json.endpoint) {
+			return;
+		}
+
+		const unsubscribeBody = new URLSearchParams();
+		unsubscribeBody.set('endpoint', oldEndpoint);
+		await fetch('/push-subscription/?do=unsubscribe', { method: 'POST', body: unsubscribeBody }).catch(() => {});
+	})());
 });

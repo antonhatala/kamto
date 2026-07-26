@@ -19,7 +19,13 @@ module.exports = defineConfig({
 	projects: [
 		{
 			name: 'chromium',
+			testIgnore: '**/95-push-notifications.spec.js',
 			use: { ...devices['Desktop Chrome'] },
+		},
+		{
+			name: 'chromium-headed',
+			testMatch: '**/95-push-notifications.spec.js',
+			use: { ...devices['Desktop Chrome'], headless: false },
 		},
 	],
 });

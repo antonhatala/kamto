@@ -363,6 +363,199 @@ skutečně odešle, další běh po úspěchu už sendera nevolá).
   žádná `Content-Length` u samotné 204 odpovědi). Plný prohlížečový flow
   (`pushManager.subscribe()`, service worker) je Inc 7 + e2e.
 
+## UI odběru notifikací (`@layout.latte`, `app.js`, `sw.js`) — Inc 7
+
+- **Místo v UI: bell ikona v hlavičce** (`#push-toggle`), sdílená přes `@layout.latte` pro
+  všechny přihlášené presentery (`SecuredPresenter::beforeRender()` už z Inc 6 propisuje
+  `$vapidPublicKey` do šablony) — `SignPresenter` layout nesahá, protože celý blok leží uvnitř
+  `{if $user->isLoggedIn()}`. Kliknutí otevře nativní **Popover API** panel (`#push-panel`,
+  `popover` + `popovertarget`) s textovým stavem a akčním tlačítkem — žádný vlastní JS pro
+  otevírání/zavírání/light-dismiss/Esc, to řeší prohlížeč. Tlačítko je v HTML `hidden` a JS ho
+  při běhu vždy odkryje se správným stavem — bez JS zůstává skryté (bez JS push stejně nejde
+  zapnout, konzistentní s `<dialog>` vzorem jinde v appce).
+- **Sedm stavů, `render(state)` v `app.js` (`initPushToggle`)**: `enabled`, `disabled`, `denied`
+  (`Notification.permission === 'denied'`, bez akčního tlačítka, hint na nastavení prohlížeče),
+  `unconfigured` (`vapidPublicKey === ''` po `.trim()` — server nemá VAPID nastavený, odlišeno od
+  `unsupported`, protože příčina je jiná: browser by uměl, appka zatím ne), `unsupported` (chybí
+  `serviceWorker`/`PushManager`/`Notification`), `working`, `error`. Každý stav je explicitní
+  `if` větev s vlastním `return` (žádné propadnutí na konec funkce) kvůli čitelnosti i budoucím
+  editacím.
+- **Stav se nikdy nenese jen barvou.** `aria-label` tlačítka je textový pro každý stav zvlášť.
+  Vizuálně navíc: `denied`/`unsupported`/`unconfigured` mají přes ikonu zvonečku diagonální
+  přeškrtnutí (`[data-push-icon-off]`, samostatné `<svg><line>` přes `absolute inset-0 m-auto`),
+  `enabled` má tečku (`[data-push-icon-dot]`) v rohu — tři vizuálně odlišné podoby ikony
+  (holý zvoneček / zvoneček s tečkou / přeškrtnutý zvoneček), ne tři barvy stejné ikony.
+  **Přeškrtnutí má knockout** — pod tenkou `currentColor` čárou (`stroke-width="1.75"`) leží
+  širší bílá (`stroke="white"`, `stroke-width="4"`) na stejných souřadnicích, ne jen jedna čára
+  v `currentColor`. Bez ní diagonála uvnitř plné siluety zvonečku (stejná barva) prakticky
+  zmizí — při malé velikosti (20px viewBox → 20px zobrazená ikona) zbydou jen dva viditelné
+  pahýlky v rozích mimo siluetu. Bílá je natvrdo, ne token — musí přesně sedět na `bg-white`
+  hlavičky (`@layout.latte`), ne aproximovat neutrální škálu; na `hover:bg-stone-100` (`.btn-icon`)
+  je nepřesná, ale to je přijatelný kompromis, ne chyba.
+  **PAST: `Element.hidden = …` se u `<svg>` nepropisuje do atributu v Chromiu** (ověřeno e2e i
+  ručně: IDL vlastnost `hidden` na `SVGElement` čtení/zápis nereflektuje `hidden` content
+  atribut, na rozdíl od běžných HTML elementů) — `render()` proto na `button`/`iconOffEl`/
+  `iconDotEl`/`hintEl`/`actionEl` používá jednotně `setHidden()` (`toggleAttribute('hidden', …)`),
+  ne přímé přiřazení do `.hidden`. Bez týhle jednotnosti zůstal přeškrtnutý zvoneček u stavu
+  `denied`/`unsupported`/`unconfigured` navždy skrytý, přestože `aria-label` byl už správně
+  nastavený (tichý vizuální bug bez chyby v konzoli).
+- **Úspěch je `status === 204`, nikdy `response.ok`, a rollback má JEDNO místo, ne dvě.**
+  `enableImpl()` si drží `createdSubscription` (referenci na odběr vytvořený **v tomhle
+  průchodu** — ne existující starší odběr). Větev „server vrátil jiný status" **nerollbackuje
+  sama** — jen `throw`ne, aby spadla do jediného `catch` kolem celé funkce, kde `createdSubscription`
+  (pokud není `null`) ruší přes `unsubscribe().catch(() => {})`. Stejná cesta tak pokrývá „jiný
+  status" i „cokoli hodilo výjimku" (odmítnutý `fetch`, offline, vypršelý `AbortSignal.timeout`)
+  — dřív existovaly dvě samostatné větve s duplicitní podmínkou, které se mohly v budoucí úpravě
+  rozejít (přesně to, co code review odhalil: NOTES slibovaly „rollback jen pro nově vytvořený
+  odběr", ale kód měl vedle toho druhou větev, která rušila **cokoli** bez ohledu na
+  `createdSubscription`). Bez rollbacku vůbec by browser-side odběr přežil jakoukoli výjimku a
+  `getSubscription()` by při příštím otevření panelu nahlásil „zapnuto", i když server o odběru
+  neví — přesně invariant, který má chránit Inc 4/Inc 6 (`markSent`/`wasSent`). Pokud odběr
+  existoval už před tímto průchodem (`createdSubscription === null`), rollback se neprovádí —
+  nejde o nově vytvořený stav, jen o neúspěšné znovu-potvrzení (to už samo opraví reconciliace
+  níže při příštím otevření panelu).
+- **`postSubscription()` má `signal: AbortSignal.timeout(10000)`** — bez limitu by zaseknutý
+  request nechal `enable()`/reconciliaci viset ve `working` bez konce.
+  `navigator.serviceWorker.ready`/`registration.pushManager.getSubscription()` v `enableImpl()`
+  jdou přes `withTimeout()` (`Promise.race` s 10s odmítnutím) ze stejného důvodu — `.ready` se
+  nikdy neresolvne, pokud `sw.js` vrátí 404/selže registrace, a bez timeoutu byl jediný způsob
+  ven reload, který díky předchozímu bodu vedl na falešné „zapnuto".
+- **`disableImpl()` má stejnou timeoutovou ochranu jako `enableImpl()`, nejen POST.** Jak
+  `subscription.unsubscribe()` (`withTimeout(..., 10000)`), tak `fetch(?do=unsubscribe)`
+  (`signal: AbortSignal.timeout(10000)`) mají limit — bez něj by zaseknutá kterákoli z těch
+  dvou síťových/prohlížečových operací nechala `withBusy()` nikdy nedoběhnout do `finally`, takže
+  by `busy` zůstalo `true` napořád: panel by trčel na „Chvilku strpení…" a i reconciliace při
+  dalším otevření by se tiše zahodila (`if (busy) return`) — přesně ten hang, kvůli kterému mají
+  `enableImpl()`/reconciliace timeouty výše. Rollback `disableImpl()` nepotřebuje — browser-side
+  `unsubscribe()` je nevratný a je to primární uživatelský záměr. Server POST je tam explicitně
+  best-effort (`.catch(() => {})`, ne tiché spolčení s vnějším `catch`) — selhání POSTu nesmí
+  zvrátit render na `error`, když prohlížeč už odhlášený je; osiřelý řádek v `push_subscription`
+  stejně dřív nebo později uklidí `NotificationDispatcher` (404/410 od push služby).
+- **`busy` flag (`withBusy()`) serializuje `enableImpl`/`disableImpl`/reconciliaci** — bez něj by
+  souběžné otevření panelu (re-check serveru) a klik na akční tlačítko mohly rozjet dvě paralelní
+  `subscribe()`/`unsubscribe()` operace nad týmž `PushSubscription`.
+- **Reconciliace při otevření panelu opravuje nefalzifikovatelnost `refresh()`.** Prosté
+  `getSubscription()` (bez volání serveru) se používá jen při načtení stránky
+  (`refreshImpl(false)`) — je to jen rychlý odhad pro ikonu, ne závazné tvrzení. Při každém
+  otevření panelu (`panel.addEventListener('toggle', ...)`, `event.newState === 'open'`) běží
+  `refreshImpl(true)`: pokud lokální odběr existuje, **idempotentně** ho znovu POSTne na
+  `?do=subscribe` (`PushSubscriptionRegistrar::subscribe()` je upsert, viz Inc 6) a `enabled`
+  odvodí až z návratového `204` — jinak `disabled`. Řeší evikci stropem deseti odběrů, úklid
+  404/410 dispatcherem, obnovu DB a to, že `Notification.permission` se mohl mezitím změnit
+  v nastavení prohlížeče (dřív to `refresh()` viděl jen jednou při načtení a lhal až do reloadu).
+  **Neřeší samo o sobě rotaci VAPID klíčů** — po rotaci `getSubscription()` vrátí odběr navázaný
+  na **starý** `applicationServerKey`, reconciliace ho v klidu pošle na server, ten vrátí `204`
+  (endpoint/klíče jsou pořád syntakticky platné), a panel by tvrdil „zapnuté" **s potvrzením
+  serveru**, zatímco push služba by odesílání odmítala `403` (cizí/starý klíč) — a `403` není
+  `404`/`410`, takže `NotificationDispatcher` ten řádek nikdy neuklidí; ani vyprázdnění tabulky
+  nepomůže, protože příští otevření panelu mrtvý odběr zase najde a znovu potvrdí. Proto
+  `refreshImpl(true)` navíc porovnává `subscription.options.applicationServerKey` (bajty) s
+  aktuálním `publicKey` (`keysMismatch()`) — při neshodě **nejdřív** `unsubscribe()` starého a
+  `subscribe()` nového (s aktuálním klíčem), teprve pak POST. Bez tohohle porovnání by rotace byla
+  jediná legitimní příčina, u které by potvrzený `204` znamenal false positive. Omezeno proti
+  smyčce: kontrola i případná výměna proběhne **nejvýš jednou** za volání `refreshImpl(true)`,
+  žádná rekurze/retry uvnitř. `keysMismatch()` vrací `false` (žádná akce), když
+  `subscription.options.applicationServerKey` chybí — v e2e mocku (`installFakePushManager`)
+  ho `options` nikdy nenese a chování „chybí = neznámé, nesahat" je bezpečnější než „chybí =
+  neshoda" (to druhé by proti mocku spouštělo zbytečné unsubscribe+subscribe cykly při každém
+  otevření panelu a nešlo by o nic, co se snažíme opravit — skutečná rotace klíč **má**, jen jiný).
+  **Kompletní postup rotace VAPID klíčů zůstává manuální administrátorský úkon** (single-user
+  appka, žádné UI pro hromadnou správu odběrů): vygenerovat nový pár, nastavit
+  `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY`/`VAPID_SUBJECT`, vyprázdnit `push_subscription` (staré
+  řádky jsou po rotaci negarantovaně mrtvé) a na **každém** zařízení, kde byly notifikace zapnuté,
+  projít „Vypnout → Zapnout" (klientská detekce neshody klíče výše zachrání zařízení, které
+  neprojde ruční krok, ale spoléhat na ni jako na jedinou obranu by bylo křehké — je to doplněk,
+  ne náhrada za správný rotační postup).
+- **`Notification.requestPermission()` vrácí `'denied'` jen po explicitním zamítnutí, ne po
+  zavření promptu křížkem** (to vrací `'default'`). `enableImpl()` proto explicitně rozlišuje
+  `permission === 'denied' ? 'denied' : 'disabled'` — sloučení obojího do `denied` by po
+  nejběžnější reakci (zavřít prompt) ukázalo neopravitelný stav bez akčního tlačítka, ačkoli
+  uživatel může kliknout „Zapnout" znovu.
+- **Klíče se posílají přes `PushSubscription.toJSON()`**, ne ruční `btoa`/`replace` — prohlížeč je
+  vrací už jako base64url (bez paddingu), takže odpovídají validátoru z Inc 6 beze změny. Ruční
+  `urlBase64ToUint8Array()` (opačný směr — dekóduje base64url na `Uint8Array`) se používá jen pro
+  `applicationServerKey` při `subscribe()`, ne pro odchozí data.
+- **Data v POST těle** (`URLSearchParams`), signál v query (`?do=subscribe`/`?do=unsubscribe`) —
+  přesně kontrakt z Inc 6. Veřejný VAPID klíč jde do šablony přes `data-vapid-public-key` na
+  `#push-toggle`, **čteno přes `.trim()`** (proměnná prostředí s koncovou mezerou/newline by jinak
+  neprošla přesným `=== ''` porovnáním a appka by vypadala nakonfigurovaná, jenže `subscribe()`
+  by tiše selhal na neplatném klíči) — žádný inline `<script>`, CSP `script-src 'self'` zůstává
+  nedotčená.
+- **`requestPermission()` se volá jako první `await` uvnitř `enableImpl()`**, spouštěné přímo z
+  click handleru tlačítka v panelu (ne z otevření popoveru samotného) — musí zůstat takhle,
+  jinak prohlížeč promptu na povolení bez aktivního „user gesture" odmítne/ignoruje.
+- **`sw.js` `push` handler**: `event.data.json()` v `try/catch`, při chybě zůstávají výchozí
+  `title`/`body` (nastavené o řádek výš) — prázdný `catch` beze zbytečného reassignmentu na
+  stejnou hodnotu. Vždy jen `showNotification(title, { body, icon, badge })` s čistými řetězci
+  z payloadu (`NotificationMessage::toPayload()` — `title`/`body`/`url`), nikdy `innerHTML`
+  (`showNotification` beztak nerenderuje HTML). Obsah dnes nese název služby a částku
+  (`NotificationMessage::fromReminder()`, Inc 3) — otevřená otázka pro uživatele, jestli se to
+  má na zamčené obrazovce zobrazovat; **výchozí chování se v Inc 7 neměnilo**, backend
+  (`NotificationMessage`) je jediné místo, kde by se text měnil.
+- **`notificationclick` existující okno jen fokusne, nikdy nepřenaviguje.** `clients.matchAll()`
+  vrací už jen same-origin klienty (proto žádná ruční kontrola originu — byla by vždy pravdivá,
+  tedy mrtvý kód), takže „klient není na aplikační URL" je pro tenhle jednostránkový scope vždy
+  nepravda — původní bezpodmínečné `client.navigate('/')` po fokusu smazalo rozepsanou práci na
+  libovolné jiné stránce appky (např. formulář na `/service/edit/3`). Nový cíl `/` se otevírá jen
+  přes `clients.openWindow('/')`, a to pouze když **žádné** okno appky není otevřené. `payload.url`
+  se vůbec nečte (dnes je stejně vždy `/`, `NotificationMessage::TargetUrl`) — bezpečnější než
+  parsovat/ověřovat origin cizí hodnoty. `client.focus().catch(() => {})` — fokus klienta, který
+  mezitím zmizel, nesmí shodit `event.waitUntil`. **`const [client] = clientsList;`**, ne cyklus
+  s `if ('focus' in client)` — `matchAll({ type: 'window' })` vrací výhradně `WindowClient`
+  instance, které `focus()` vždy mají; kontrola existence metody byla druhý stejný „vždy pravdivý"
+  mrtvý guard vedle toho na originu.
+- **`pushsubscriptionchange`** — prohlížeč tenhle event vyvolá bez otevřené stránky (žádný
+  `document`), takže re-subscribe i re-registraci na serveru musí zvládnout čistě `sw.js`. Cesta:
+  `event.oldSubscription.options` (obsahuje `applicationServerKey`) pro nové `subscribe()`, pokud
+  `event.newSubscription` chybí; POST na `?do=subscribe` s novými klíči. **Starý endpoint se maže
+  (`?do=unsubscribe`) jen když subscribe vrátil přesně `204`** — jinak (401 z vypršelé session,
+  síť, nebo 400 z validátoru na serveru) by starý, dosud funkční odběr zmizel z DB, zatímco nový
+  na serveru vůbec není, a appka by přestala notifikovat napořád (přesně opak rozhodnutí z Inc 6:
+  „endpoint mimo allowlist se nemaže, protože zastaralý může být náš seznam" — tady si ho ale
+  service worker mazal sám, bez ohledu na to, jestli se nový zápis povedl). Odhlášení starého
+  endpointu je tak čistě kosmetika (dispatcher si ho stejně jednou uklidí přes 404/410 od push
+  služby) a nesmí předbíhat potvrzený zápis nového. **Bez `event.oldSubscription` handler je
+  no-op** (spec ho nezaručuje vždy neprázdný) — nedá se z čeho odvodit `applicationServerKey`,
+  takže appka nemá jak sama znovu nasubscribovat bez otevřené stránky; uživatel to napraví
+  příštím otevřením panelu (reconciliace výše ho uvidí jako `disabled`, může kliknout „Zapnout"
+  znovu). Přijatelný degradovaný stav, ne tichá ztráta dat — na rozdíl od úplně chybějícího
+  handleru by appka bez něj přestala notifikovat **i v běžném případě** rotace s dostupným
+  `oldSubscription`. `Sec-Fetch-Site: same-origin` posílá `fetch()` ze service workeru
+  automaticky i bez otevřené stránky (ověřeno empiricky) — stejně tak jde s ním i `SameSite=Strict`
+  cookie (`credentials` default `same-origin`), takže stejný same-origin guard jako u
+  `handleSubscribe()`/`handleUnsubscribe()` z Inc 6 projde i z kontextu bez `document`.
+- **`dialog, [popover] { margin: auto; }` v `src/css/app.css`, jedno sloučené pravidlo** — stejná
+  past jako u `<dialog>` (Preflight nuluje margin univerzálně; UA styl `[popover]` s
+  `position: fixed; inset: 0; margin: auto` dá centrování, ale jen když margin přežije). Bez
+  pravidla by se panel lepil do rohu jako dřív `<dialog>`.
+- **iOS hint bez UA sniffingu** — `notStandalone()` testuje jen
+  `navigator.standalone !== true && !matchMedia('(display-mode: standalone)').matches`, žádný
+  regex na `navigator.userAgent`. iPadOS od verze 13 posílá desktopové UA („Macintosh") kvůli
+  defaultnímu „request desktop site", takže `/iPad|iPhone|iPod/` na reálném iPadu nikdy nesedne
+  — přesně ten no-JS-sniffing case, který má hint zachytit. Ve stavu `unsupported` (kam se kvůli
+  chybějícímu `PushManager` v neinstalované Safari na iOS/iPadOS beztak spadne) je „not standalone"
+  samo o sobě dost silný signál bez potřeby hádat platformu z UA řetězce. Text hintu je proto
+  podmíněný, ne tvrzení o platformě uživatele: „Pokud jste na iPhonu nebo iPadu, přidejte Kamto
+  na plochu…" — bez UA sniffingu ho totiž dostane i desktopový prohlížeč bez `PushManager`
+  (vzácné, ale možné), a nepodmíněné „Na iPhonu/iPadu: přidejte…" by mu bylo nepravdivé.
+- **`[data-push-status]` má `aria-live="polite"`** (`@layout.latte`) — text se při otevřeném
+  panelu mění asynchronně (`working` → `enabled`/`disabled`/`error`), bez `aria-live` by to
+  odečítač obrazovky neohlásil. Stejný vzor jako `role="status"` u flash zpráv v `@layout.latte`
+  (jde o analogickou věc — asynchronně se měnící stavový text), jen `aria-live="polite"` místo
+  `role="status"`, protože `role="status"` na živě renderovaném elementu s dynamickým obsahem od
+  začátku (ne nově vloženém do DOM) je v některých kombinacích prohlížeč/AT míň spolehlivé než
+  explicitní `aria-live`.
+- **`CACHE_VERSION` bump na `v7`** (`sw.js`, `app.js` se změnily) — jinak by service worker
+  servíroval starý `app.js` bez push logiky z cache.
+- Ověřeno bez reálné push služby (dev bez `VAPID_*`): stav `unconfigured`, otevření/zavření
+  panelu (Esc i křížek), `aria-label`/text stavu. Plný flow (`requestPermission`/`subscribe`/
+  `pushsubscriptionchange` po rotaci, doručení `push` eventu, reconciliace při otevření panelu)
+  je na e2e s reálnými VAPID klíči a/nebo mock push službou — mimo rozsah tohoto incrementu.
+- **`CLAUDE.md`** (inventář `app.js`, past `dialog { margin: auto }`) se v tomhle průchodu
+  vědomě needitoval — změny CLAUDE.md/konfigurace/oprávnění vyžadují přímé svolení uživatele,
+  ne jen pokyn od jiného agenta v rotaci. Až přijde od uživatele, doplnit „toggle push
+  notifikací" do výčtu obsahu `app.js` a zmínit sloučené pravidlo `dialog, [popover]`.
+
 ## Tracy debug bar — únik tajností (bezpečnostně citlivé, dev mode)
 
 - **`Debugger::$keysToHide` samo o sobě nestačí** — platí jen pro `Debugger::dump()`/`barDump()`.
