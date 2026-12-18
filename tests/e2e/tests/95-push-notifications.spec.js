@@ -3,7 +3,7 @@ const crypto = require('crypto');
 const path = require('path');
 const { DatabaseSync } = require('node:sqlite');
 const { test, expect } = require('@playwright/test');
-const { login } = require('./helpers');
+const { login, hideTracyBar } = require('./helpers');
 const { resetDb } = require('../reset-db');
 
 test.use({ serviceWorkers: 'allow' });
@@ -534,15 +534,14 @@ test.describe('Push notifications — mobile viewport (390px)', () => {
 	test.use({ viewport: { width: 390, height: 844 } });
 	test.beforeEach(() => resetDb());
 
-	test('the bell and the panel fit within a 390px-wide viewport without overflow', async ({ page }) => {
+	test('the bell is hidden and the panel opened via Účet fits within a 390px-wide viewport without overflow', async ({ page }) => {
+		await hideTracyBar(page);
 		await login(page);
 
-		const bellBox = await bell(page).boundingBox();
-		expect(bellBox).not.toBeNull();
-		expect(bellBox.x).toBeGreaterThanOrEqual(0);
-		expect(bellBox.x + bellBox.width).toBeLessThanOrEqual(390);
+		await expect(bell(page)).toBeHidden();
 
-		await bell(page).click();
+		await page.getByRole('navigation', { name: 'Hlavní navigace' }).getByRole('button', { name: 'Účet' }).click();
+		await expect(panel(page)).toBeVisible();
 		const panelBox = await panel(page).boundingBox();
 		expect(panelBox).not.toBeNull();
 		expect(panelBox.x).toBeGreaterThanOrEqual(0);

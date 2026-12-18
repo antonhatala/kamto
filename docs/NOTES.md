@@ -388,7 +388,9 @@ skutečně odešle, další běh po úspěchu už sendera nevolá).
   `popover` + `popovertarget`) s textovým stavem a akčním tlačítkem — žádný vlastní JS pro
   otevírání/zavírání/light-dismiss/Esc, to řeší prohlížeč. Tlačítko je v HTML `hidden` a JS ho
   při běhu vždy odkryje se správným stavem — bez JS zůstává skryté (bez JS push stejně nejde
-  zapnout, konzistentní s `<dialog>` vzorem jinde v appce).
+  zapnout, konzistentní s `<dialog>` vzorem jinde v appce). Platí pro desktop; na mobilu se týž
+  panel otevírá ikonou Účet v plovoucí liště, která je vidět i bez JS — panel pak ukáže výchozí
+  text „Notifikace vyžadují JavaScript." a „Odhlásit se" (viz poznámka k `#push-panel` níže).
 - **Sedm stavů, `render(state)` v `app.js` (`initPushToggle`)**: `enabled`, `disabled`, `denied`
   (`Notification.permission === 'denied'`, bez akčního tlačítka, hint na nastavení prohlížeče),
   `unconfigured` (`vapidPublicKey === ''` po `.trim()` — server nemá VAPID nastavený, odlišeno od
@@ -660,8 +662,38 @@ skutečně odešle, další běh po úspěchu už sendera nevolá).
 
 - Flash zprávy: centralizovaně je vykresluje `@layout` — ale jen pro přihlášený chrome.
   `Sign/in` si flashe (např. po odhlášení) vykresluje sám uvnitř karty.
-- Hlavička je mobile-first: logo + Odhlásit se na prvním řádku, navigace se zabalí na vlastní
-  řádek (`order` utility, `w-full`) — tělo stránky nesmí nikdy scrollovat vodorovně.
+- Hlavička je jen od `sm` (`hidden sm:block`); na mobilu navigaci nese plovoucí `.tabbar` dole
+  (`sm:hidden`). `<main>` má na mobilu `pb-28`, aby šla poslední položka odscrollovat nad lištu.
+  Tělo stránky nesmí nikdy scrollovat vodorovně.
+- `#push-panel` musí ležet mimo `<header>`: hlavička je na mobilu `display:none` a popover
+  uvnitř skrytého předka se nevykreslí. Zvoneček (desktop) i ikona Účet (mobil) na něj míří
+  přes `popovertarget`; „Odhlásit se" v panelu je jen na mobilu (`sm:hidden`) a funguje bez JS.
+- Položky `.tabbar` nesou přístupné jméno skrytým `<span class="sr-only">`, **ne** `aria-label`:
+  `aria-label="Kategorie"` na (i skrytém) odkazu koliduje s `getByLabel('Kategorie')` u selectu
+  ve formuláři služby (strict mode počítá i skryté prvky).
+- V dev režimu Tracy debug bar (vpravo dole, po redirectu na 2 řádky) překrývá pravou část
+  lišty — v e2e ho mobilní testy skrývají (`hideTracyBar`); v produkci Tracy neběží.
+- Lišta sedí `max(1.25rem, env(safe-area-inset-bottom))` nad spodní hranou: bez `viewport-fit=cover`
+  je `env()` 0, ale nainstalovaná appka na iOS sahá až pod domovský indikátor — 1.25rem drží
+  pill nad ním.
+- `CACHE_VERSION` bumpni znovu i při iteraci v rámci jednoho incrementu, pokud už nějaké zařízení
+  (simulátor, telefon) mezistav načetlo — SW jinak servíruje rozpracované CSS navždy, protože se
+  `sw.js` bajtově nezmění.
+- Zóna blur iOS 26+: v nainstalované appce (Přidat na plochu) kreslí iOS přes horní okraj
+  průsvitný rozmazaný pruh i pod stavovým řádkem; z DOM jde jen obejít (WebKit bug 301994).
+  `--top-inset` je nenulové jen v `display-mode: standalone` na mobilní šířce: `<body>` dostane
+  horní odsazení a `.page-toolbar` se lepí k `top-0` s `padding-top: inset + 0.75rem` — po scrollu
+  pozadí lišty vyplní celou zónu a obsah přes ni neprojíždí. Záporný `margin-top` lišty smí
+  sežrat **jen** horní odsazení `<main>` (`pt-6`, proto `min(inset, --spacing(6))`): flash zprávy
+  leží nad `<main>` a s celým insetem by je `sticky z-10` lišta v klidu překreslila (nález master,
+  hlídá e2e s vynuceným `--top-inset`) (s `top: var(--top-inset)` by lišta visela 3rem
+  pod hranou a nad ní by projížděl obsah). Na stránkách bez lepicí lišty obsah pod zónou
+  rozmazaně projíždí — nativní chování iOS. Platí pro jakýkoli standalone pod `sm` (i Android),
+  kde pruh není → tam jen 3rem navíc nahoře; známé omezení single-user appky. `viewport-fit` ani
+  `apple-mobile-web-app-status-bar-style` se nemění — iOS je čte jen při instalaci, přeinstalace
+  appky by nic nevyřešila. Hodnota `3rem` vychází ze screenshotu z iPhonu (stránka začíná
+  ~59 pt od horní hrany, blur doznívá ~105 pt ⇒ zasahuje ~46 pt do stránky); jiná verze iOS
+  může mít pruh jinak vysoký.
 - `<summary>` s `display: inline-flex` ruší nativní `::marker` — šipku dodává vlastní span
   s otočením přes `group-open`.
 - Roční graf (Overview): neviditelný `<rect>` přes celý sloupec = větší zásahová plocha pro

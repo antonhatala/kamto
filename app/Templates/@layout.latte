@@ -1,3 +1,4 @@
+{import '_navIcons.latte'}
 <!DOCTYPE html>
 <html lang="cs">
 <head>
@@ -11,12 +12,18 @@
 	<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 	<script src="/js/app.js" defer></script>
 </head>
-<body class="min-h-dvh bg-stone-50 font-sans text-stone-900 antialiased">
+<body n:class="'min-h-dvh bg-stone-50 font-sans text-stone-900 antialiased', $user->isLoggedIn() ? 'pt-(--top-inset)'">
 {if $user->isLoggedIn()}
-	<a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-stone-900 focus:shadow-md focus:ring-2 focus:ring-accent-300">Přeskočit na obsah</a>
-	<header class="border-b border-stone-200 bg-white">
-		<div class="mx-auto flex max-w-3xl flex-wrap items-center gap-x-2 gap-y-2 px-4 py-3 sm:flex-nowrap sm:px-6">
-			<a n:href="Home:default" class="order-1 flex flex-col items-start gap-1 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent-200">
+	{var $navItems = [
+		['Home:default', 'Home:*', 'Co zaplatit', 'pay'],
+		['Overview:default', 'Overview:*', 'Přehledy', 'overview'],
+		['Service:default', 'Service:*', 'Služby', 'services'],
+		['Category:default', 'Category:*', 'Kategorie', 'categories'],
+	]}
+	<a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-[calc(var(--top-inset)+1rem)] focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-stone-900 focus:shadow-md focus:ring-2 focus:ring-accent-300">Přeskočit na obsah</a>
+	<header class="hidden border-b border-stone-200 bg-white sm:block">
+		<div class="mx-auto flex max-w-3xl items-center gap-2 px-6 py-3">
+			<a n:href="Home:default" class="flex flex-col items-start gap-1 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent-200">
 				<span class="text-base font-bold leading-none tracking-tight text-accent-700">kamto</span>
 				<span class="flex items-center gap-1" aria-hidden="true">
 					<span class="h-1.5 w-1.5 rounded-full" style="background-color:#c1622e"></span>
@@ -26,27 +33,13 @@
 					<span class="h-1.5 w-1.5 rounded-full border border-dashed" style="border-color:#dca277"></span>
 				</span>
 			</a>
-			<nav aria-label="Hlavní navigace" class="order-3 w-full overflow-x-auto sm:order-2 sm:ml-2 sm:w-auto sm:overflow-visible">
-				<div class="flex w-max items-center gap-1 sm:w-auto">
-					<a n:href="Home:default"
-						n:class="'rounded-lg px-3 py-1.5 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-accent-200', $presenter->isLinkCurrent('Home:*') ? 'bg-stone-100 text-stone-900' : 'text-stone-500 hover:bg-stone-50 hover:text-stone-900'"
-						n:attr="aria-current => $presenter->isLinkCurrent('Home:*') ? 'page' : null"
-					>Co zaplatit</a>
-					<a n:href="Overview:default"
-						n:class="'rounded-lg px-3 py-1.5 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-accent-200', $presenter->isLinkCurrent('Overview:*') ? 'bg-stone-100 text-stone-900' : 'text-stone-500 hover:bg-stone-50 hover:text-stone-900'"
-						n:attr="aria-current => $presenter->isLinkCurrent('Overview:*') ? 'page' : null"
-					>Přehledy</a>
-					<a n:href="Service:default"
-						n:class="'rounded-lg px-3 py-1.5 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-accent-200', $presenter->isLinkCurrent('Service:*') ? 'bg-stone-100 text-stone-900' : 'text-stone-500 hover:bg-stone-50 hover:text-stone-900'"
-						n:attr="aria-current => $presenter->isLinkCurrent('Service:*') ? 'page' : null"
-					>Služby</a>
-					<a n:href="Category:default"
-						n:class="'rounded-lg px-3 py-1.5 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-accent-200', $presenter->isLinkCurrent('Category:*') ? 'bg-stone-100 text-stone-900' : 'text-stone-500 hover:bg-stone-50 hover:text-stone-900'"
-						n:attr="aria-current => $presenter->isLinkCurrent('Category:*') ? 'page' : null"
-					>Kategorie</a>
-				</div>
+			<nav aria-label="Hlavní navigace" class="ml-2 flex items-center gap-1">
+				<a n:foreach="$navItems as [$target, $mask, $label, $icon]" n:href="$target"
+					n:class="'rounded-lg px-3 py-1.5 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-accent-200', $presenter->isLinkCurrent($mask) ? 'bg-stone-100 text-stone-900' : 'text-stone-500 hover:bg-stone-50 hover:text-stone-900'"
+					n:attr="aria-current => $presenter->isLinkCurrent($mask) ? 'page' : null"
+				>{$label}</a>
 			</nav>
-			<div class="order-2 ml-auto flex items-center gap-1 sm:order-3">
+			<div class="ml-auto flex items-center gap-1">
 				<button type="button"
 					id="push-toggle"
 					popovertarget="push-panel"
@@ -64,24 +57,6 @@
 					</svg>
 					<span data-push-icon-dot hidden aria-hidden="true" class="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-accent-600"></span>
 				</button>
-				<div id="push-panel"
-					popover
-					role="dialog"
-					aria-labelledby="push-panel-heading"
-					class="w-80 max-w-[calc(100vw-2rem)] space-y-3 rounded-2xl border border-stone-200 bg-white p-5 text-left shadow-xl"
-				>
-					<div class="flex items-center justify-between gap-2">
-						<h2 id="push-panel-heading" class="text-sm font-semibold text-stone-900">Notifikace</h2>
-						<button type="button" popovertarget="push-panel" popovertargetaction="hide" class="btn-icon" aria-label="Zavřít">
-							<svg aria-hidden="true" viewBox="0 0 20 20" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
-								<path d="M5 5l10 10M15 5L5 15" />
-							</svg>
-						</button>
-					</div>
-					<p data-push-status aria-live="polite" class="text-sm text-stone-600"></p>
-					<p data-push-hint hidden class="text-sm text-stone-500"></p>
-					<button type="button" data-push-action hidden class="btn-primary w-full justify-center"></button>
-				</div>
 				<form method="post" action="{link Sign:out}">
 					<button type="submit" class="btn-ghost">Odhlásit se</button>
 				</form>
@@ -96,9 +71,40 @@
 		>{$flash->message}</p>
 	</div>
 
-	<main id="main-content" class="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6 sm:py-8">
+	<main id="main-content" class="mx-auto w-full max-w-3xl px-4 pb-28 pt-6 sm:px-6 sm:py-8">
 		{include content}
 	</main>
+
+	<nav aria-label="Hlavní navigace" class="tabbar sm:hidden">
+		<a n:foreach="$navItems as [$target, $mask, $label, $icon]" n:href="$target"
+			class="tabbar-item"
+			title="{$label}"
+			n:attr="aria-current => $presenter->isLinkCurrent($mask) ? 'page' : null"
+		>{include navIcon, name: $icon}<span class="sr-only">{$label}</span></a>
+		<button type="button" popovertarget="push-panel" class="tabbar-item" title="Účet">{include navIcon, name: 'account'}<span class="sr-only">Účet</span></button>
+	</nav>
+
+	<div id="push-panel"
+		popover
+		role="dialog"
+		aria-labelledby="push-panel-heading"
+		class="w-80 max-w-[calc(100vw-2rem)] space-y-3 rounded-2xl border border-stone-200 bg-white p-5 text-left shadow-xl"
+	>
+		<div class="flex items-center justify-between gap-2">
+			<h2 id="push-panel-heading" class="text-sm font-semibold text-stone-900">Notifikace</h2>
+			<button type="button" popovertarget="push-panel" popovertargetaction="hide" class="btn-icon" aria-label="Zavřít">
+				<svg aria-hidden="true" viewBox="0 0 20 20" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
+					<path d="M5 5l10 10M15 5L5 15" />
+				</svg>
+			</button>
+		</div>
+		<p data-push-status aria-live="polite" class="text-sm text-stone-600">Notifikace vyžadují JavaScript.</p>
+		<p data-push-hint hidden class="text-sm text-stone-500"></p>
+		<button type="button" data-push-action hidden class="btn-primary w-full justify-center"></button>
+		<form method="post" action="{link Sign:out}" class="border-t border-stone-200 pt-3 sm:hidden">
+			<button type="submit" class="btn-ghost w-full justify-center">Odhlásit se</button>
+		</form>
+	</div>
 {else}
 	{include content}
 {/if}

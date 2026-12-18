@@ -15,6 +15,22 @@
 }
 
 @layer base {
+	:root {
+		--top-inset: 0px;
+
+		@media (display-mode: standalone) {
+			@variant max-sm {
+				--top-inset: 3rem;
+			}
+		}
+	}
+
+	html {
+		@variant max-sm {
+			scroll-padding-bottom: 6rem;
+		}
+	}
+
 	dialog, [popover] {
 		margin: auto;
 	}
@@ -25,6 +41,25 @@
 }
 
 @layer components {
+	.tabbar {
+		@apply fixed inset-x-0 z-40 mx-auto flex w-max items-center gap-1 rounded-full border border-stone-200/80 bg-white/85 p-1.5 shadow-lg shadow-stone-900/10 backdrop-blur-md;
+		bottom: max(1.25rem, env(safe-area-inset-bottom));
+	}
+
+	.tabbar-item {
+		@apply flex h-11 w-12 items-center justify-center rounded-full text-stone-500 transition hover:text-stone-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-300;
+	}
+
+	.tabbar-item[aria-current="page"] {
+		@apply bg-accent-100 text-accent-700;
+	}
+
+	.page-toolbar {
+		@apply sticky top-0 z-10 bg-stone-50 pb-3;
+		margin-top: calc(min(var(--top-inset), --spacing(6)) * -1);
+		padding-top: calc(var(--top-inset) + --spacing(3));
+	}
+
 	.field-label {
 		@apply mb-1.5 block text-sm font-medium text-stone-700;
 	}

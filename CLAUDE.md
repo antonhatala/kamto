@@ -108,6 +108,17 @@ tests/      nette/tester
   `.heatmap-grid` (13 sloupců, řádky `display:contents`, mezera `--hm-gap`), `.heatmap-cell`,
   `.hm-box` (čtvercová dlaždice), `.hm-hatch` (šrafování), `.hm-sticky` (sticky první sloupec —
   záhlaví i názvy řádků obou heatmap; kryje buňky jedoucí pod ním, viz NOTES.md).
+  Mobilní navigace: `.tabbar` (plovoucí pill dole, `fixed`, jen < `sm` přes `sm:hidden`; 5 ikon bez
+  popisků — Co zaplatit, Přehledy, Služby, Kategorie + Účet) a `.tabbar-item` (48 × 44 px, aktivní
+  `aria-current="page"` = `accent-100` podklad + `accent-700`; přístupné jméno skrytým `sr-only` textem). Položky menu jsou jeden seznam
+  `$navItems` v `@layout.latte` pro desktopové textové menu i lištu, ikony `{define navIcon}`
+  v `_navIcons.latte`. Hlavička je jen `sm+` (`hidden sm:block`); `#push-panel` leží na konci
+  `<body>`, mimo hlavičku — otevírá ho zvoneček (desktop) i ikona Účet (mobil, panel tam nese
+  „Odhlásit se"). `--top-inset` (`:root`, `0px`; `3rem` v `display-mode: standalone` < `sm`) =
+  odsazení od rozmazané zóny iOS: `pt-(--top-inset)` na `<body>` (jen přihlášený) a `.page-toolbar`
+  (lepicí lišta s nadpisem stránky na Co zaplatit/Služby/Kategorie — lepí se k `top-0` a vlastním
+  pozadím vyplní zónu, v prohlížeči beze změny). Pod `sm` `html { scroll-padding-bottom: 6rem }`,
+  aby fokus z klávesnice nezajel pod lištu.
 - **Barvy kategorií:** serverový whitelist `CategoryPresenter::Palette` (8 tlumených odstínů
   ladících s terakotou). Pozor: dynamický hex ve `style` atributu vyžaduje `|noescape`
   (Latte escapuje `#` na `\#` → neplatné CSS); bezpečné jen pro hodnoty z tohoto whitelistu.

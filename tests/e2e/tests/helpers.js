@@ -52,4 +52,14 @@ async function waitForTransitionEnd(locator) {
 	}));
 }
 
-module.exports = { gotoLogin, submitLogin, login, logout, pathOf, parseColor, waitForTransitionEnd };
+async function hideTracyBar(page) {
+	await page.addInitScript(() => {
+		document.addEventListener('DOMContentLoaded', () => {
+			const style = document.createElement('style');
+			style.textContent = '#tracy-debug { display: none !important; }';
+			document.head.appendChild(style);
+		});
+	});
+}
+
+module.exports = { hideTracyBar, gotoLogin, submitLogin, login, logout, pathOf, parseColor, waitForTransitionEnd };
