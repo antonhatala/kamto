@@ -96,6 +96,33 @@ test.describe('Overview & detail (Phase 4)', () => {
 		await expect(main(page).getByRole('gridcell', { name: /Pojistka · .* · Neaktivní/ })).toHaveCount(11);
 	});
 
+	test('mobile heatmap: sticky service column covers the full height of scrolled cells and casts a shadow over the gap', async ({ page }) => {
+		await page.setViewportSize({ width: 393, height: 852 });
+		await addMonthlyService(page, { name: 'Netflix', amount: '199', dueDay: 15 });
+		await payViaDashboard(page, { year: PAST, month: 1, name: 'Netflix' });
+		await payViaDashboard(page, { year: PAST, month: 2, name: 'Netflix' });
+		await payViaDashboard(page, { year: PAST, month: 3, name: 'Netflix' });
+
+		await page.goto(`/overview/?year=${PAST}`);
+		await expect(cell(page, /Netflix · Leden 2020 · Zaplaceno/)).toBeAttached();
+
+		await page.locator('.heatmap-grid').evaluate((grid) => {
+			grid.parentElement.scrollLeft = grid.parentElement.scrollWidth;
+		});
+
+		const header = main(page).getByRole('rowheader', { name: /Netflix/ });
+		const box = header.locator('xpath=following-sibling::*[1]').locator('.hm-box');
+		const headerBox = await header.boundingBox();
+		const hmBox = await box.boundingBox();
+		expect(headerBox).not.toBeNull();
+		expect(hmBox).not.toBeNull();
+		expect(headerBox.y).toBeLessThan(hmBox.y);
+		expect(headerBox.y + headerBox.height).toBeGreaterThan(hmBox.y + hmBox.height);
+
+		const shadow = await header.evaluate((el) => getComputedStyle(el).boxShadow);
+		expect(shadow).not.toBe('none');
+	});
+
 	test('year navigation (◀ / ▶ / Dnes) changes the displayed year', async ({ page }) => {
 		await page.goto(`/overview/?year=${PAST}`);
 		const nav = main(page).getByRole('navigation', { name: 'Volba roku' });

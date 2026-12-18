@@ -105,8 +105,9 @@ tests/      nette/tester
   `.monthly-only` (checkbox „Platím kdykoliv v měsíci" jen pro měsíční periodu) a
   `.due-day-field` (den splatnosti se schová jen v kombinaci měsíční + zaškrtnuté „Platím
   kdykoliv v měsíci" — u roční zůstává vždy vidět, viz `Service/form.latte`). Heatmapa:
-  `.heatmap-grid` (13 sloupců, řádky `display:contents`), `.heatmap-cell`, `.hm-box` (čtvercová
-  dlaždice), `.hm-hatch` (šrafování).
+  `.heatmap-grid` (13 sloupců, řádky `display:contents`, mezera `--hm-gap`), `.heatmap-cell`,
+  `.hm-box` (čtvercová dlaždice), `.hm-hatch` (šrafování), `.hm-sticky` (sticky první sloupec —
+  záhlaví i názvy řádků obou heatmap; kryje buňky jedoucí pod ním, viz NOTES.md).
 - **Barvy kategorií:** serverový whitelist `CategoryPresenter::Palette` (8 tlumených odstínů
   ladících s terakotou). Pozor: dynamický hex ve `style` atributu vyžaduje `|noescape`
   (Latte escapuje `#` na `\#` → neplatné CSS); bezpečné jen pro hodnoty z tohoto whitelistu.

@@ -109,10 +109,17 @@
 	}
 
 	.heatmap-grid {
+		--hm-gap: 0.25rem;
 		display: grid;
 		grid-template-columns: 9.5rem repeat(12, minmax(1.75rem, 1fr));
-		gap: 0.25rem;
+		gap: var(--hm-gap);
 		align-items: center;
+	}
+
+	.hm-sticky {
+		@apply sticky left-0 z-10 flex items-center self-stretch bg-white;
+		margin-block: calc(var(--hm-gap) / -2);
+		box-shadow: -1rem 0 0 var(--color-white), var(--hm-gap) 0 0 var(--color-white);
 	}
 
 	.heatmap-cell {

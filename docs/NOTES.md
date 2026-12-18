@@ -646,6 +646,18 @@ skutečně odešle, další běh po úspěchu už sendera nevolá).
 
 ## UI / šablony — drobné pasti
 
+- Heatmapa na mobilu scrolluje vodorovně a buňky jedou **pod** sticky první sloupec
+  (`.hm-sticky`). Ten musí zakrýt všechno, kudy by prosvítaly: výšku řádku (`self-stretch` —
+  grid má `align-items: center`, bez toho je buňka s názvem jen na výšku textu a dlaždice
+  vykukují nad ní a pod ní), mezeru vpravo (bílý stín posunutý přesně o `--hm-gap`; širší by
+  ukusoval první viditelný měsíc v klidové poloze) a padding scroll kontejneru vlevo (sticky se
+  drží uvnitř paddingu, ne u okraje; stín `-1rem` ≥ `p-3`/`sm:p-4`, přesah ořízne kontejner).
+  Svisle sloupec přesahuje řádek o půl mezery nahoru i dolů (`margin-block: calc(var(--hm-gap) / -2)`):
+  iOS Safari skládá sticky prvek do vlastní vrstvy zarovnané na celé device pixely, takže při
+  přesně stejné výšce jako dlaždice zůstával na hraně 1px barevný šev (Chromium ani linuxový
+  WebKit ho nevykreslí — ověřeno jen v iOS simulátoru). V mezeře mezi řádky žádné dlaždice nejsou.
+  Při ověřování pozor: `elementFromPoint` stín nevidí a hlásí buňku pod ním — kontrolovat snímkem.
+
 - Flash zprávy: centralizovaně je vykresluje `@layout` — ale jen pro přihlášený chrome.
   `Sign/in` si flashe (např. po odhlášení) vykresluje sám uvnitř karty.
 - Hlavička je mobile-first: logo + Odhlásit se na prvním řádku, navigace se zabalí na vlastní
