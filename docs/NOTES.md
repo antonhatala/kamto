@@ -680,21 +680,38 @@ skutečně odešle, další běh po úspěchu už sendera nevolá).
   (simulátor, telefon) mezistav načetlo — SW jinak servíruje rozpracované CSS navždy, protože se
   `sw.js` bajtově nezmění.
 - Zóna blur iOS 26+: v nainstalované appce (Přidat na plochu) kreslí iOS přes horní okraj
-  průsvitný rozmazaný pruh i pod stavovým řádkem; z DOM jde jen obejít (WebKit bug 301994).
-  `--top-inset` je nenulové jen v `display-mode: standalone` na mobilní šířce. Přihlášený `<body>`
-  má `.app-shell`: horní odsazení o inset + `::before` = `fixed` pruh barvy pozadí přes celou
-  zónu (`z-30`, pod lištou `z-40`), takže při scrollu obsah zmizí pod plochou barvou a blur
-  iOS nemá co rozmazat. `.page-toolbar` se lepí k `top: var(--top-inset)`, hned pod pruh.
-  **Nadpis stránky musí sedět všude stejně** (uživateli vadilo, že na stránkách s lepicí lištou
-  skákal o 36 px níž): `<main>` má nahoře `--page-top` (1.5rem; 0.25rem ve standalone — pod pruhem
-  stačí jen kousek, víc je prázdné místo) a lišta si bere `--toolbar-gap = min(--page-top, 0.75rem)`
-  jako `padding-top` a stejně velký záporný `margin-top`, takže v klidu nadpis neposune a po
-  přilepení nad ním zůstane mezera. Záporný margin smí sežrat jen odsazení `<main>` — flash zprávy
-  leží nad `<main>` a lišta `z-10` by je jinak překreslila (hlídá e2e s vynuceným insetem). Page
+  průsvitný rozmazaný pruh, který sahá přes stavový řádek ~46 pt do stránky; z DOM ho vypnout
+  nejde (WebKit bug 301994). **Pod stavovým řádkem, nad horní hranou layout viewportu, iOS ukazuje
+  obsah dokumentu, který odjel nad horní okraj stránky**, a tam nedosáhne žádný prvek stránky ani
+  `position: fixed` (WebKit bug 317153, komentář vývojáře WebKitu: Home Screen web apps nepodporují
+  kreslení pod stavový řádek). Proto se
+  pod `sm` nescrolluje dokument, ale jen `.app-scroll` (flash zprávy + `<main>`): přihlášený `<body>`
+  má `.app-shell` = horní odsazení o `--top-inset`, pod `sm` navíc sloupcový flex, `height: 100dvh`
+  a `overflow: hidden`; `.app-scroll` je jediný scroll kontejner (`overscroll-behavior-y: contain`,
+  `scroll-padding-bottom: 6rem` kvůli liště) a `html` má pod `sm` `overscroll-behavior-y: none`,
+  aby iOS neodpružil celou stránku, když tah začne na liště nebo v pásu insetu (preventivně,
+  na zařízení neověřeno). Obsah nikdy neopustí dokument nahoru, takže pod
+  stavovým řádkem i v zóně blur je jen statické pozadí `<body>`. Předchozí pokus (`fixed` pruh barvy
+  pozadí o výšce insetu) zakryl jen část zóny uvnitř viewportu a nad ním dál prosvítal rozmazaný
+  obsah; na screenshotu z iPhonu byl pruh vidět jako prázdný proužek přesně 48 pt pod stavovým
+  řádkem. Kontejner platí na každé mobilní šířce, i v prohlížeči: chování je všude stejné a e2e ho
+  ověří (Chromium `display-mode` emulovat neumí, testy vnucují inset stylem). Cena: v mobilním
+  Safari (mimo nainstalovanou appku) se při scrollu nezmenšuje adresní řádek, Chrome na Androidu
+  přijde o pull-to-refresh a po návratu zpět mimo bfcache se pozice v `.app-scroll` neobnoví
+  (scroll dokumentu prohlížeč obnovoval). Neověřeno: ťuknutí na stavový řádek (skok nahoru)
+  u vnitřního kontejneru. Kód, který chce scrollovat obsah, musí pod `sm` scrollovat `.app-scroll`,
+  ne `window` (`window.scrollY` je tam vždy 0), a kontrola vodorovného přetečení musí hlídat i
+  `.app-scroll` (jeho `overflow-y: auto` dělá z `overflow-x` taky `auto`, takže přetečení pohltí).
+  `--top-inset` je nenulové jen v `display-mode: standalone` na mobilní šířce.
+  **Nadpis stránky se nikde nelepí** (rozhodnutí uživatele 2026-12-18: hlavička se má chovat všude
+  stejně, a to „odjede se stránkou", ne „lepí se všude"; dřív se lepila lišta jen na Co zaplatit,
+  Službách a Kategoriích). e2e kontroluje, že mezi `<h1>` a `<main>` není `sticky` ani `fixed`
+  na žádné stránce, mobilní ani desktopové. **Nadpis stránky musí sedět všude stejně**: `<main>`
+  má nahoře `--page-top` (1.5rem; 0.25rem ve standalone, pod insetem stačí jen kousek) a page
   `<h1>` mají `leading-10` (40px řádek = výška tlačítka „Přidat…" i navigace období vedle nich),
   jinak by se nadpis vedle vyššího prvku vystředil o 6 px níž; e2e porovnává výšku nadpisu napříč
   stránkami v prohlížeči i s vynuceným standalone. Platí pro jakýkoli standalone pod `sm` (i Android),
-  kde pruh není → tam jen 3rem plochého pruhu navíc nahoře; známé omezení single-user appky. `viewport-fit` ani
+  kde pruh není → tam jen 3rem prázdného místa navíc nahoře; známé omezení single-user appky. `viewport-fit` ani
   `apple-mobile-web-app-status-bar-style` se nemění — iOS je čte jen při instalaci, přeinstalace
   appky by nic nevyřešila. Hodnota `3rem` vychází ze screenshotu z iPhonu (stránka začíná
   ~59 pt od horní hrany, blur doznívá ~105 pt ⇒ zasahuje ~46 pt do stránky); jiná verze iOS

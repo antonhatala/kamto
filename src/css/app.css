@@ -29,8 +29,7 @@
 
 	html {
 		@variant max-sm {
-			scroll-padding-top: var(--top-inset);
-			scroll-padding-bottom: 6rem;
+			overscroll-behavior-y: none;
 		}
 	}
 
@@ -60,22 +59,22 @@
 	.app-shell {
 		padding-top: var(--top-inset);
 
-		&::before {
-			content: "";
-			position: fixed;
-			inset-inline: 0;
-			top: 0;
-			z-index: 30;
-			height: var(--top-inset);
-			background-color: var(--color-stone-50);
+		@variant max-sm {
+			display: flex;
+			flex-direction: column;
+			height: 100dvh;
+			overflow: hidden;
 		}
 	}
 
-	.page-toolbar {
-		@apply sticky top-(--top-inset) z-10 bg-stone-50 pb-3;
-		--toolbar-gap: min(var(--page-top), --spacing(3));
-		margin-top: calc(var(--toolbar-gap) * -1);
-		padding-top: var(--toolbar-gap);
+	.app-scroll {
+		@variant max-sm {
+			flex: 1;
+			min-height: 0;
+			overflow-y: auto;
+			overscroll-behavior-y: contain;
+			scroll-padding-bottom: 6rem;
+		}
 	}
 
 	.field-label {

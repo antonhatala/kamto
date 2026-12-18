@@ -554,7 +554,8 @@ test.describe('Push notifications — mobile viewport (390px)', () => {
 		expect(panelBox.x).toBeGreaterThanOrEqual(0);
 		expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(390);
 
-		const hasHorizontalScroll = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
+		const hasHorizontalScroll = await page.evaluate(() => [document.documentElement, document.querySelector('.app-scroll')]
+			.some((el) => el.scrollWidth > el.clientWidth));
 		expect(hasHorizontalScroll).toBe(false);
 	});
 });

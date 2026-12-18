@@ -9,16 +9,16 @@
 		<a n:href="add" class="btn-primary mt-6">Přidat první službu</a>
 	</section>
 {else}
-	<div class="page-toolbar flex items-center justify-between gap-4">
+	<div class="flex items-center justify-between gap-4">
 		<h1 class="text-lg leading-10 font-semibold tracking-tight text-stone-900 sm:text-xl">Služby</h1>
 		<a n:href="add" class="btn-primary">Přidat službu</a>
 	</div>
 
-	<p n:if="!$services" class="mt-4 rounded-xl border border-dashed border-stone-300 px-4 py-6 text-center text-sm text-stone-500">
+	<p n:if="!$services" class="mt-7 rounded-xl border border-dashed border-stone-300 px-4 py-6 text-center text-sm text-stone-500">
 		Všechny služby jsou archivované — obnovte některou v archivu níže.
 	</p>
 
-	<ul n:if="$services" class="mt-3 space-y-2.5">
+	<ul n:if="$services" class="mt-6 space-y-2.5">
 		<li n:foreach="$services as $service" class="rounded-2xl border border-stone-200 bg-white shadow-sm shadow-stone-200/60">
 			{var $categoryId = $service['category_id']}
 			{var $category = $categoryId === null ? null : ($categoriesById[$categoryId] ?? null)}

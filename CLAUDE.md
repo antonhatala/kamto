@@ -117,12 +117,13 @@ tests/      nette/tester
   v `_navIcons.latte`. Hlavička je jen `sm+` (`hidden sm:block`); `#push-panel` leží na konci
   `<body>`, mimo hlavičku — otevírá ho zvoneček (desktop) i ikona Účet (mobil, panel tam nese
   „Odhlásit se"). `--top-inset` (`:root`, `0px`; `3rem` v `display-mode: standalone` < `sm`) =
-  odsazení od rozmazané zóny iOS: `.app-shell` na `<body>` (jen přihlášený; odsazení + `fixed` pruh
-  barvy pozadí přes zónu) a `.page-toolbar` (lepicí lišta s nadpisem stránky na Co zaplatit/Služby/
-  Kategorie, lepí se pod pruh). `--page-top` = horní odsazení `<main>` (1.5rem; 0.25rem ve
+  odsazení od rozmazané zóny iOS: `.app-shell` na `<body>` (jen přihlášený; odsazení o inset, pod
+  `sm` navíc `100dvh` + `overflow: hidden`, takže se dokument nikdy nescrolluje) a `.app-scroll`
+  (flash zprávy + `<main>`; pod `sm` jediný scroll kontejner, `scroll-padding-bottom: 6rem`, aby
+  fokus z klávesnice nezajel pod lištu). Obsah tak nikdy neodjede nad horní okraj stránky, kde ho
+  iOS ukazuje rozmazaný pod stavovým řádkem (viz NOTES.md). Nadpis stránky se nikde nelepí, na všech
+  stránkách odjíždí s obsahem. `--page-top` = horní odsazení `<main>` (1.5rem; 0.25rem ve
   standalone); nadpis stránky (`<h1>` s `leading-10`) sedí na všech stránkách stejně vysoko.
-  Pod `sm` `html { scroll-padding-top: var(--top-inset); scroll-padding-bottom: 6rem }`, aby fokus
-  z klávesnice nezajel pod pruh ani lištu.
 - **Barvy kategorií:** serverový whitelist `CategoryPresenter::Palette` (8 tlumených odstínů
   ladících s terakotou). Pozor: dynamický hex ve `style` atributu vyžaduje `|noescape`
   (Latte escapuje `#` na `\#` → neplatné CSS); bezpečné jen pro hodnoty z tohoto whitelistu.

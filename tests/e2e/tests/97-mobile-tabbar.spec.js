@@ -5,6 +5,11 @@ const { resetDb } = require('../reset-db');
 const MOBILE = { width: 393, height: 852 };
 const STANDALONE = ':root { --top-inset: 3rem !important; --page-top: 0.25rem !important; }';
 
+async function scrollToEnd(page) {
+	await page.mouse.move(200, 400);
+	await page.mouse.wheel(0, 10000);
+}
+
 function mainNav(page) {
 	return page.getByRole('navigation', { name: 'Hlavní navigace' });
 }
@@ -75,13 +80,14 @@ test.describe('Mobile tab bar', () => {
 
 		await page.goto('/service/');
 		const last = page.getByRole('main').getByRole('listitem').last();
-		await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-
-		const itemBox = await last.boundingBox();
 		const barBox = await page.locator('.tabbar').boundingBox();
-		expect(itemBox).not.toBeNull();
 		expect(barBox).not.toBeNull();
-		expect(itemBox.y + itemBox.height).toBeLessThan(barBox.y);
+		await scrollToEnd(page);
+
+		await expect.poll(async () => {
+			const itemBox = await last.boundingBox();
+			return itemBox.y + itemBox.height;
+		}).toBeLessThan(barBox.y);
 	});
 
 	test('keyboard focus never ends up under the tab bar on a long page', async ({ page }) => {
@@ -109,7 +115,7 @@ test.describe('Mobile tab bar', () => {
 		}
 	});
 
-	test('sticky toolbar does not repaint over the flash message when the top inset is applied', async ({ page }) => {
+	test('installed app: the page itself never scrolls, content scrolls below the top inset and takes the flash and heading with it', async ({ page }) => {
 		resetDb();
 		const today = new Date().getDate();
 		await addMonthlyService(page, { name: 'Netflix', amount: '199', dueDay: today });
@@ -123,22 +129,54 @@ test.describe('Mobile tab bar', () => {
 		await expect(status).toHaveText('Platba byla označena jako zaplacená.');
 		await page.addStyleTag({ content: STANDALONE });
 
-		const toolbar = page.locator('.page-toolbar');
+		const heading = page.getByRole('main').getByRole('heading', { level: 1 });
+		expect((await status.boundingBox()).y).toBeGreaterThanOrEqual(48);
+		expect((await heading.boundingBox()).y).toBeGreaterThanOrEqual(48);
+
+		await scrollToEnd(page);
+		await expect.poll(async () => {
+			const box = await heading.boundingBox();
+			return box.y + box.height;
+		}).toBeLessThanOrEqual(48);
 		const statusBox = await status.boundingBox();
-		const toolbarBox = await toolbar.boundingBox();
-		expect(statusBox).not.toBeNull();
-		expect(toolbarBox).not.toBeNull();
-		expect(statusBox.y + statusBox.height).toBeLessThanOrEqual(toolbarBox.y);
+		expect(statusBox.y + statusBox.height).toBeLessThanOrEqual(48);
 
-		await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-		const scrolled = await page.evaluate(() => window.scrollY);
-		expect(scrolled).toBeGreaterThan(0);
-
-		const stuck = await toolbar.boundingBox();
-		expect(stuck.y).toBe(48);
-		const heading = await toolbar.getByRole('heading', { level: 1 }).boundingBox();
-		expect(heading.y).toBeGreaterThanOrEqual(48);
+		expect(await page.evaluate(() => window.scrollY)).toBe(0);
+		expect(await page.evaluate(() => document.scrollingElement.scrollHeight)).toBeLessThanOrEqual(MOBILE.height);
+		const clipTop = await page.getByRole('main').evaluate((main) => {
+			for (let el = main.parentElement; el; el = el.parentElement) {
+				if (['auto', 'scroll'].includes(getComputedStyle(el).overflowY)) {
+					return el.getBoundingClientRect().top;
+				}
+			}
+			return null;
+		});
+		expect(clipTop).toBe(48);
 		expect(await page.evaluate(() => document.elementFromPoint(200, 24) === document.body)).toBe(true);
+	});
+
+	test('page heading is never pinned (sticky or fixed) on any page, on mobile and on desktop', async ({ page }) => {
+		resetDb();
+		await addMonthlyService(page, { name: 'Netflix', amount: '199', dueDay: 15 });
+		await page.goto('/service/');
+		const detailUrl = await page.getByRole('main').getByRole('link', { name: 'Netflix' }).getAttribute('href');
+
+		for (const viewport of [MOBILE, { width: 1280, height: 800 }]) {
+			await page.setViewportSize(viewport);
+			for (const url of ['/', '/overview/', '/service/', detailUrl, '/category/', '/service/add', '/category/add']) {
+				await page.goto(url);
+				const pinned = await page.getByRole('main').getByRole('heading', { level: 1 }).evaluate((heading) => {
+					for (let el = heading; el.tagName !== 'MAIN'; el = el.parentElement) {
+						const position = getComputedStyle(el).position;
+						if (position === 'sticky' || position === 'fixed') {
+							return position;
+						}
+					}
+					return null;
+				});
+				expect(pinned, `${viewport.width}px ${url}`).toBeNull();
+			}
+		}
 	});
 
 	test('page heading sits at the same height on every page, in the browser and in the installed app', async ({ page }) => {

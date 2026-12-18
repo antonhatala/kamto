@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'kamto-static-v13';
+const CACHE_VERSION = 'kamto-static-v14';
 
 const CORE_ASSETS = ['/css/app.css', '/js/app.js', '/manifest.json', '/offline.html'];
 

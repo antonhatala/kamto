@@ -64,16 +64,18 @@
 		</div>
 	</header>
 
-	<div n:if="$flashes" class="mx-auto w-full max-w-3xl space-y-2 px-4 pt-4 sm:px-6">
-		<p n:foreach="$flashes as $flash"
-			n:class="'rounded-lg px-3 py-2 text-sm', $flash->type === 'error' ? 'bg-red-50 text-red-700' : 'bg-accent-50 text-accent-700'"
-			n:attr="role => $flash->type === 'error' ? 'alert' : 'status'"
-		>{$flash->message}</p>
-	</div>
+	<div class="app-scroll">
+		<div n:if="$flashes" class="mx-auto w-full max-w-3xl space-y-2 px-4 pt-4 sm:px-6">
+			<p n:foreach="$flashes as $flash"
+				n:class="'rounded-lg px-3 py-2 text-sm', $flash->type === 'error' ? 'bg-red-50 text-red-700' : 'bg-accent-50 text-accent-700'"
+				n:attr="role => $flash->type === 'error' ? 'alert' : 'status'"
+			>{$flash->message}</p>
+		</div>
 
-	<main id="main-content" class="mx-auto w-full max-w-3xl px-4 pb-28 pt-(--page-top) sm:px-6 sm:py-8">
-		{include content}
-	</main>
+		<main id="main-content" class="mx-auto w-full max-w-3xl px-4 pb-28 pt-(--page-top) sm:px-6 sm:py-8">
+			{include content}
+		</main>
+	</div>
 
 	<nav aria-label="Hlavní navigace" class="tabbar sm:hidden">
 		<a n:foreach="$navItems as [$target, $mask, $label, $icon]" n:href="$target"
