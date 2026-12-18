@@ -681,19 +681,35 @@ skutečně odešle, další běh po úspěchu už sendera nevolá).
   `sw.js` bajtově nezmění.
 - Zóna blur iOS 26+: v nainstalované appce (Přidat na plochu) kreslí iOS přes horní okraj
   průsvitný rozmazaný pruh i pod stavovým řádkem; z DOM jde jen obejít (WebKit bug 301994).
-  `--top-inset` je nenulové jen v `display-mode: standalone` na mobilní šířce: `<body>` dostane
-  horní odsazení a `.page-toolbar` se lepí k `top-0` s `padding-top: inset + 0.75rem` — po scrollu
-  pozadí lišty vyplní celou zónu a obsah přes ni neprojíždí. Záporný `margin-top` lišty smí
-  sežrat **jen** horní odsazení `<main>` (`pt-6`, proto `min(inset, --spacing(6))`): flash zprávy
-  leží nad `<main>` a s celým insetem by je `sticky z-10` lišta v klidu překreslila (nález master,
-  hlídá e2e s vynuceným `--top-inset`) (s `top: var(--top-inset)` by lišta visela 3rem
-  pod hranou a nad ní by projížděl obsah). Na stránkách bez lepicí lišty obsah pod zónou
-  rozmazaně projíždí — nativní chování iOS. Platí pro jakýkoli standalone pod `sm` (i Android),
-  kde pruh není → tam jen 3rem navíc nahoře; známé omezení single-user appky. `viewport-fit` ani
+  `--top-inset` je nenulové jen v `display-mode: standalone` na mobilní šířce. Přihlášený `<body>`
+  má `.app-shell`: horní odsazení o inset + `::before` = `fixed` pruh barvy pozadí přes celou
+  zónu (`z-30`, pod lištou `z-40`), takže při scrollu obsah zmizí pod plochou barvou a blur
+  iOS nemá co rozmazat. `.page-toolbar` se lepí k `top: var(--top-inset)`, hned pod pruh.
+  **Nadpis stránky musí sedět všude stejně** (uživateli vadilo, že na stránkách s lepicí lištou
+  skákal o 36 px níž): `<main>` má nahoře `--page-top` (1.5rem; 0.25rem ve standalone — pod pruhem
+  stačí jen kousek, víc je prázdné místo) a lišta si bere `--toolbar-gap = min(--page-top, 0.75rem)`
+  jako `padding-top` a stejně velký záporný `margin-top`, takže v klidu nadpis neposune a po
+  přilepení nad ním zůstane mezera. Záporný margin smí sežrat jen odsazení `<main>` — flash zprávy
+  leží nad `<main>` a lišta `z-10` by je jinak překreslila (hlídá e2e s vynuceným insetem). Page
+  `<h1>` mají `leading-10` (40px řádek = výška tlačítka „Přidat…" i navigace období vedle nich),
+  jinak by se nadpis vedle vyššího prvku vystředil o 6 px níž; e2e porovnává výšku nadpisu napříč
+  stránkami v prohlížeči i s vynuceným standalone. Platí pro jakýkoli standalone pod `sm` (i Android),
+  kde pruh není → tam jen 3rem plochého pruhu navíc nahoře; známé omezení single-user appky. `viewport-fit` ani
   `apple-mobile-web-app-status-bar-style` se nemění — iOS je čte jen při instalaci, přeinstalace
   appky by nic nevyřešila. Hodnota `3rem` vychází ze screenshotu z iPhonu (stránka začíná
   ~59 pt od horní hrany, blur doznívá ~105 pt ⇒ zasahuje ~46 pt do stránky); jiná verze iOS
   může mít pruh jinak vysoký.
+- Fokusový kroužek tlačítek, odkazů a `<summary>` je `focus-visible:`, ne `focus:` (inputy a select
+  `focus:` zůstávají — u textového pole je fokus vždy záměrný). Safari kroužek s `focus:` ukáže i po
+  ťuknutí. Dialog úpravy částky má `autofocus` přímo na `<dialog>`: `showModal()` jinak posune fokus
+  na první tlačítko (✕) a WebKit takový skriptový fokus bere jako `:focus-visible` → oranžový
+  kroužek kolem ✕ hned po otevření. WebKit pak zaměří samotný dialog (`outline-none`), Chromium
+  `autofocus` u dialogu ignoruje a zaměří ✕, ale bez kroužku; Tab v obou vede na další prvek
+  s kroužkem. Ověřeno ve WebKitu s `tap()`, e2e běží jen v Chromiu.
+- Otevření panelu notifikací smiřuje stav se serverem **bez mezistavu**: `refreshImpl(true)`
+  nerenderuje `working`, nechá vykreslený poslední známý stav a přepíše ho až výsledkem.
+  „Chvilku strpení…" na zlomek vteřiny schovalo tlačítko a vystředěný popover poskočil
+  (uživatel to viděl jako problikávání). Kliknutí na akci během smíření zahodí `busy` (pár set ms).
 - `<summary>` s `display: inline-flex` ruší nativní `::marker` — šipku dodává vlastní span
   s otočením přes `group-open`.
 - Roční graf (Overview): neviditelný `<rect>` přes celý sloupec = větší zásahová plocha pro

@@ -118,8 +118,15 @@ test.describe('Dashboard "Co zaplatit" (Phase 3)', () => {
 		await page.goto(FUTURE_PATH);
 		await dashRow(page, 'Spotify').getByRole('button', { name: 'Upravit částku u Spotify' }).click();
 
-		const dialog = page.getByRole('dialog');
+		const dialog = page.getByRole('dialog', { name: 'Zaplatit jinou částku' });
 		await expect(dialog).toBeVisible();
+		const initialFocus = () => page.evaluate(() => {
+			const el = document.activeElement;
+			return { inDialog: el.closest('dialog') !== null, ring: el.tagName !== 'DIALOG' && el.matches(':focus-visible'), outline: getComputedStyle(el).outlineStyle };
+		});
+		expect(await initialFocus()).toEqual({ inDialog: true, ring: false, outline: 'none' });
+		await page.keyboard.press('Tab');
+		expect((await initialFocus()).ring).toBe(true);
 
 		const [box, viewport] = [await dialog.boundingBox(), page.viewportSize()];
 		const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };

@@ -91,7 +91,9 @@ tests/      nette/tester
 - **Spacing:** vestavěná Tailwind v4 škála (`--spacing: 0.25rem` krok), beze změny.
 - **Font:** vestavěný `font-sans` (systémový UI stack) — žádné webfonty (offline-friendly, bez
   závislosti na síti; důležité i pro pozdější PWA/offline).
-- **Focus stavy:** `focus:ring-2 focus:ring-accent-200/300` + `focus:border-accent-500`.
+- **Focus stavy:** inputy/select `focus:ring-2 focus:ring-accent-200` + `focus:border-accent-500`;
+  tlačítka, odkazy a `<summary>` `focus-visible:ring-2 focus-visible:ring-accent-200/300` (Safari
+  ukazuje `focus:` kroužek i po ťuknutí).
 - **Komponentní třídy** (`@layer components` v `src/css/app.css`, záměrně malá sada):
   `.input`, `.select` (nativní select: `appearance-none` + vlastní SVG chevron v pozadí),
   `.field-label`, `.field-error`, `.btn-primary`, `.btn-danger`, `.btn-ghost`,
@@ -115,17 +117,20 @@ tests/      nette/tester
   v `_navIcons.latte`. Hlavička je jen `sm+` (`hidden sm:block`); `#push-panel` leží na konci
   `<body>`, mimo hlavičku — otevírá ho zvoneček (desktop) i ikona Účet (mobil, panel tam nese
   „Odhlásit se"). `--top-inset` (`:root`, `0px`; `3rem` v `display-mode: standalone` < `sm`) =
-  odsazení od rozmazané zóny iOS: `pt-(--top-inset)` na `<body>` (jen přihlášený) a `.page-toolbar`
-  (lepicí lišta s nadpisem stránky na Co zaplatit/Služby/Kategorie — lepí se k `top-0` a vlastním
-  pozadím vyplní zónu, v prohlížeči beze změny). Pod `sm` `html { scroll-padding-bottom: 6rem }`,
-  aby fokus z klávesnice nezajel pod lištu.
+  odsazení od rozmazané zóny iOS: `.app-shell` na `<body>` (jen přihlášený; odsazení + `fixed` pruh
+  barvy pozadí přes zónu) a `.page-toolbar` (lepicí lišta s nadpisem stránky na Co zaplatit/Služby/
+  Kategorie, lepí se pod pruh). `--page-top` = horní odsazení `<main>` (1.5rem; 0.25rem ve
+  standalone); nadpis stránky (`<h1>` s `leading-10`) sedí na všech stránkách stejně vysoko.
+  Pod `sm` `html { scroll-padding-top: var(--top-inset); scroll-padding-bottom: 6rem }`, aby fokus
+  z klávesnice nezajel pod pruh ani lištu.
 - **Barvy kategorií:** serverový whitelist `CategoryPresenter::Palette` (8 tlumených odstínů
   ladících s terakotou). Pozor: dynamický hex ve `style` atributu vyžaduje `|noescape`
   (Latte escapuje `#` na `\#` → neplatné CSS); bezpečné jen pro hodnoty z tohoto whitelistu.
 - **Stav = nikdy jen barva:** stav řádku (po splatnosti / zaplaceno / přeskočeno) je vždy
   i textový/ikonový, ne pouze barevný (přístupnost). „Po splatnosti" = `red-*` tokeny střídmě
   (tinted řádek `bg-red-50/60` + `border-red-200`), nulový zbytek k zaplacení = `emerald-600`.
-- **Dialog úpravy částky:** nativní `<dialog>` + `showModal()` (Esc a focus-trap řeší prohlížeč).
+- **Dialog úpravy částky:** nativní `<dialog autofocus>` + `showModal()` (Esc a focus-trap řeší
+  prohlížeč; `autofocus` na dialogu, jinak Safari po otevření ukáže kroužek kolem ✕).
   POZOR: Tailwind Preflight nuluje margin všech prvků → `src/css/app.css` vrací
   `dialog, [popover] { margin: auto }` (jinak se modál i panel notifikací lepí do levého horního
   rohu); centrování hlídá e2e assert v `60-dashboard.spec.js`.

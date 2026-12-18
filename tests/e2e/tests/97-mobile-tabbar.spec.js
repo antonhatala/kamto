@@ -3,6 +3,7 @@ const { login, hideTracyBar } = require('./helpers');
 const { resetDb } = require('../reset-db');
 
 const MOBILE = { width: 393, height: 852 };
+const STANDALONE = ':root { --top-inset: 3rem !important; --page-top: 0.25rem !important; }';
 
 function mainNav(page) {
 	return page.getByRole('navigation', { name: 'Hlavní navigace' });
@@ -120,7 +121,7 @@ test.describe('Mobile tab bar', () => {
 		await page.getByRole('button', { name: 'Označit Netflix jako zaplacené' }).click();
 		const status = page.getByRole('status');
 		await expect(status).toHaveText('Platba byla označena jako zaplacená.');
-		await page.addStyleTag({ content: ':root { --top-inset: 3rem !important; }' });
+		await page.addStyleTag({ content: STANDALONE });
 
 		const toolbar = page.locator('.page-toolbar');
 		const statusBox = await status.boundingBox();
@@ -134,9 +135,32 @@ test.describe('Mobile tab bar', () => {
 		expect(scrolled).toBeGreaterThan(0);
 
 		const stuck = await toolbar.boundingBox();
-		expect(stuck.y).toBe(0);
+		expect(stuck.y).toBe(48);
 		const heading = await toolbar.getByRole('heading', { level: 1 }).boundingBox();
 		expect(heading.y).toBeGreaterThanOrEqual(48);
+		expect(await page.evaluate(() => document.elementFromPoint(200, 24) === document.body)).toBe(true);
+	});
+
+	test('page heading sits at the same height on every page, in the browser and in the installed app', async ({ page }) => {
+		resetDb();
+		await addMonthlyService(page, { name: 'Netflix', amount: '199', dueDay: 15 });
+
+		for (const standalone of [false, true]) {
+			const tops = [];
+			for (const url of ['/', '/overview/', '/service/', '/category/', '/service/add']) {
+				await page.goto(url);
+				if (standalone) {
+					await page.addStyleTag({ content: STANDALONE });
+				}
+				const box = await page.getByRole('main').getByRole('heading', { level: 1 }).boundingBox();
+				tops.push(box.y);
+			}
+			expect(Math.max(...tops) - Math.min(...tops), `${standalone ? 'installed' : 'browser'}: ${tops}`).toBeLessThanOrEqual(2);
+			if (standalone) {
+				expect(Math.min(...tops)).toBeGreaterThanOrEqual(48);
+				expect(Math.max(...tops)).toBeLessThanOrEqual(56);
+			}
+		}
 	});
 });
 

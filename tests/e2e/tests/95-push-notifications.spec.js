@@ -371,7 +371,7 @@ test.describe('Push notifications — opening the panel reconciles the browser s
 		expect(readSubscriptionEndpoints()).toContain(endpoint);
 	});
 
-	test('if the server has since lost the row (e.g. restored from an older backup), reopening the panel re-saves it', async ({ page, context }) => {
+	test('if the server has since lost the row (e.g. restored from an older backup), reopening the panel re-saves it without flashing an intermediate state', async ({ page, context }) => {
 		const vapidKey = generateEcKeys().p256dh;
 		const { p256dh, auth } = generateEcKeys();
 		const endpoint = fakeEndpoint();
@@ -395,6 +395,11 @@ test.describe('Push notifications — opening the panel reconciles the browser s
 		await page.keyboard.press('Escape');
 		await expect(panel(page)).toBeHidden();
 
+		await page.evaluate(() => {
+			const status = document.querySelector('[data-push-status]');
+			window.pushStatusTexts = [];
+			new MutationObserver(() => window.pushStatusTexts.push(status.textContent)).observe(status, { childList: true, characterData: true, subtree: true });
+		});
 		const reconcileResponsePromise = page.waitForResponse((response) => response.url().includes('/push-subscription/') && response.url().includes('do=subscribe'));
 		await bell(page).click();
 		const reconcileResponse = await reconcileResponsePromise;
@@ -402,6 +407,8 @@ test.describe('Push notifications — opening the panel reconciles the browser s
 
 		await expect(panel(page).getByText('Notifikace jsou na tomto zařízení zapnuté.')).toBeVisible();
 		expect(readSubscriptionEndpoints()).toContain(endpoint);
+		const texts = await page.evaluate(() => window.pushStatusTexts);
+		expect(texts.every((text) => text === 'Notifikace jsou na tomto zařízení zapnuté.'), texts.join(' | ')).toBe(true);
 	});
 
 	test('SECURITY: if that reconciliation is rejected by the server, the panel does not lie that notifications are enabled', async ({ page, context }) => {
@@ -514,7 +521,7 @@ test.describe('Push notifications — keyboard & accessibility', () => {
 		await expect(panel(page)).toBeVisible();
 
 		const closeButton = panel(page).getByRole('button', { name: 'Zavřít' });
-		await closeButton.focus();
+		await page.keyboard.press('Tab');
 		await expect(closeButton).toBeFocused();
 		const boxShadow = await closeButton.evaluate((el) => getComputedStyle(el).boxShadow);
 		expect(boxShadow).not.toBe('none');

@@ -17,16 +17,19 @@
 @layer base {
 	:root {
 		--top-inset: 0px;
+		--page-top: 1.5rem;
 
 		@media (display-mode: standalone) {
 			@variant max-sm {
 				--top-inset: 3rem;
+				--page-top: 0.25rem;
 			}
 		}
 	}
 
 	html {
 		@variant max-sm {
+			scroll-padding-top: var(--top-inset);
 			scroll-padding-bottom: 6rem;
 		}
 	}
@@ -54,10 +57,25 @@
 		@apply bg-accent-100 text-accent-700;
 	}
 
+	.app-shell {
+		padding-top: var(--top-inset);
+
+		&::before {
+			content: "";
+			position: fixed;
+			inset-inline: 0;
+			top: 0;
+			z-index: 30;
+			height: var(--top-inset);
+			background-color: var(--color-stone-50);
+		}
+	}
+
 	.page-toolbar {
-		@apply sticky top-0 z-10 bg-stone-50 pb-3;
-		margin-top: calc(min(var(--top-inset), --spacing(6)) * -1);
-		padding-top: calc(var(--top-inset) + --spacing(3));
+		@apply sticky top-(--top-inset) z-10 bg-stone-50 pb-3;
+		--toolbar-gap: min(var(--page-top), --spacing(3));
+		margin-top: calc(var(--toolbar-gap) * -1);
+		padding-top: var(--toolbar-gap);
 	}
 
 	.field-label {
@@ -80,19 +98,19 @@
 	}
 
 	.btn-primary {
-		@apply inline-flex items-center justify-center rounded-xl bg-accent-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-accent-700 focus:outline-none focus:ring-2 focus:ring-accent-300 focus:ring-offset-2;
+		@apply inline-flex items-center justify-center rounded-xl bg-accent-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-accent-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-300 focus-visible:ring-offset-2;
 	}
 
 	.btn-danger {
-		@apply inline-flex items-center justify-center rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-red-300 focus:ring-offset-2;
+		@apply inline-flex items-center justify-center rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-red-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300 focus-visible:ring-offset-2;
 	}
 
 	.btn-ghost {
-		@apply inline-flex items-center rounded-lg px-2.5 py-1.5 text-sm font-medium text-stone-500 transition hover:bg-stone-100 hover:text-stone-900 focus:outline-none focus:ring-2 focus:ring-accent-200;
+		@apply inline-flex items-center rounded-lg px-2.5 py-1.5 text-sm font-medium text-stone-500 transition hover:bg-stone-100 hover:text-stone-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-200;
 	}
 
 	.btn-icon {
-		@apply inline-flex h-8 w-8 items-center justify-center rounded-lg text-stone-400 transition hover:bg-stone-100 hover:text-stone-700 focus:outline-none focus:ring-2 focus:ring-accent-200;
+		@apply inline-flex h-8 w-8 items-center justify-center rounded-lg text-stone-400 transition hover:bg-stone-100 hover:text-stone-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-200;
 	}
 
 	.segment-option {
@@ -128,7 +146,7 @@
 	}
 
 	.checkbox {
-		@apply h-4 w-4 shrink-0 cursor-pointer rounded border-stone-300 focus:outline-none focus:ring-2 focus:ring-accent-200 focus:ring-offset-0;
+		@apply h-4 w-4 shrink-0 cursor-pointer rounded border-stone-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-200 focus-visible:ring-offset-0;
 		accent-color: var(--color-accent-600);
 	}
 

@@ -217,7 +217,6 @@
 					render('enabled');
 					return;
 				}
-				render('working');
 				const expectedKey = urlBase64ToUint8Array(publicKey);
 				if (keysMismatch(subscription.options && subscription.options.applicationServerKey, expectedKey)) {
 					await subscription.unsubscribe().catch(() => {});

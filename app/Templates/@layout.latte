@@ -12,7 +12,7 @@
 	<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
 	<script src="/js/app.js" defer></script>
 </head>
-<body n:class="'min-h-dvh bg-stone-50 font-sans text-stone-900 antialiased', $user->isLoggedIn() ? 'pt-(--top-inset)'">
+<body n:class="'min-h-dvh bg-stone-50 font-sans text-stone-900 antialiased', $user->isLoggedIn() ? 'app-shell'">
 {if $user->isLoggedIn()}
 	{var $navItems = [
 		['Home:default', 'Home:*', 'Co zaplatit', 'pay'],
@@ -20,10 +20,10 @@
 		['Service:default', 'Service:*', 'Služby', 'services'],
 		['Category:default', 'Category:*', 'Kategorie', 'categories'],
 	]}
-	<a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-[calc(var(--top-inset)+1rem)] focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-stone-900 focus:shadow-md focus:ring-2 focus:ring-accent-300">Přeskočit na obsah</a>
+	<a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-[calc(var(--top-inset)+1rem)] focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-stone-900 focus:shadow-md focus-visible:ring-2 focus-visible:ring-accent-300">Přeskočit na obsah</a>
 	<header class="hidden border-b border-stone-200 bg-white sm:block">
 		<div class="mx-auto flex max-w-3xl items-center gap-2 px-6 py-3">
-			<a n:href="Home:default" class="flex flex-col items-start gap-1 rounded-lg focus:outline-none focus:ring-2 focus:ring-accent-200">
+			<a n:href="Home:default" class="flex flex-col items-start gap-1 rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-200">
 				<span class="text-base font-bold leading-none tracking-tight text-accent-700">kamto</span>
 				<span class="flex items-center gap-1" aria-hidden="true">
 					<span class="h-1.5 w-1.5 rounded-full" style="background-color:#c1622e"></span>
@@ -35,7 +35,7 @@
 			</a>
 			<nav aria-label="Hlavní navigace" class="ml-2 flex items-center gap-1">
 				<a n:foreach="$navItems as [$target, $mask, $label, $icon]" n:href="$target"
-					n:class="'rounded-lg px-3 py-1.5 text-sm font-medium transition focus:outline-none focus:ring-2 focus:ring-accent-200', $presenter->isLinkCurrent($mask) ? 'bg-stone-100 text-stone-900' : 'text-stone-500 hover:bg-stone-50 hover:text-stone-900'"
+					n:class="'rounded-lg px-3 py-1.5 text-sm font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-200', $presenter->isLinkCurrent($mask) ? 'bg-stone-100 text-stone-900' : 'text-stone-500 hover:bg-stone-50 hover:text-stone-900'"
 					n:attr="aria-current => $presenter->isLinkCurrent($mask) ? 'page' : null"
 				>{$label}</a>
 			</nav>
@@ -71,7 +71,7 @@
 		>{$flash->message}</p>
 	</div>
 
-	<main id="main-content" class="mx-auto w-full max-w-3xl px-4 pb-28 pt-6 sm:px-6 sm:py-8">
+	<main id="main-content" class="mx-auto w-full max-w-3xl px-4 pb-28 pt-(--page-top) sm:px-6 sm:py-8">
 		{include content}
 	</main>
 
